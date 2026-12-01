@@ -83,7 +83,7 @@ federation:
     max-path-depth: 4
     sample-rows: 3
     result-preview-rows: 50
-    # 对话记忆：最近 N 条 history（user+assistant）；开始节点可覆盖
+    # 客户端会话 history / 非 LLM 阶段截断默认条数；大模型节点记忆见 llm_chat.memoryWindowTurns（按节点落库）
     history-window-turns: ${FEDERATION_ASK_HISTORY_WINDOW:12}
     # 同时进行的问数/预览 SSE 上限
     max-concurrent: ${FEDERATION_ASK_MAX_CONCURRENT:32}

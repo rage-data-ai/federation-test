@@ -1,6 +1,7 @@
 package com.cmcc.cmdevops.security.federation.chatflow;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
@@ -65,5 +66,19 @@ class FlowVarRefsTest {
         assertTrue(text.contains("\"question\":\"高危告警多少\""));
         assertTrue(text.contains("\"answer\":\"共 12 条\""));
         assertEquals("高危告警多少", FlowVarRefs.resolve("{{#知识库.result.0.question#}}", pool));
+    }
+
+    @Test
+    void compareTreatsYesNoAsBoolean() {
+        assertTrue(FlowVarRefs.compare(true, "==", true));
+        assertTrue(FlowVarRefs.compare("true", "==", true));
+        assertTrue(FlowVarRefs.compare("是", "==", true));
+        assertFalse(FlowVarRefs.compare(false, "==", true));
+        assertEquals(
+                "满足条件",
+                FlowRunner.evaluateIfElse(Map.of("left", true, "op", "==", "right", true)).outcome());
+        assertEquals(
+                "不满足条件",
+                FlowRunner.evaluateIfElse(Map.of("left", false, "op", "==", "right", true)).outcome());
     }
 }

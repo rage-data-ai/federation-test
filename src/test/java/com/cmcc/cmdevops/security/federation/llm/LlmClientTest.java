@@ -61,9 +61,19 @@ class LlmClientTest {
                 () -> AnthropicResponseGuard.normalize("{\"choices\":[{\"message\":{\"content\":\"ok\"}}]}"));
         assertTrue(openai.getMessage().contains("openai"));
 
-        IllegalArgumentException missing = assertThrows(IllegalArgumentException.class,
-                () -> AnthropicResponseGuard.normalize("{\"type\":\"message\",\"content\":null}"));
-        assertTrue(missing.getMessage().contains("content"));
+        String recoveredNull = AnthropicResponseGuard.normalize(
+                "{\"type\":\"message\",\"role\":\"assistant\",\"model\":\"glm\",\"content\":null,\"thinking\":\"ok\"}");
+        assertTrue(recoveredNull.contains("\"type\":\"text\""));
+        assertTrue(recoveredNull.contains("ok"));
+
+        String recoveredEmpty = AnthropicResponseGuard.normalize(
+                "{\"id\":\"msg_1\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"glm\",\"content\":null}");
+        assertTrue(recoveredEmpty.contains("\"type\":\"text\""));
+
+        String unwrapped = AnthropicResponseGuard.normalize(
+                "{\"data\":{\"type\":\"message\",\"content\":\"ping\"}}");
+        assertTrue(unwrapped.contains("\"type\":\"text\""));
+        assertTrue(unwrapped.contains("ping"));
 
         IllegalArgumentException rejected = assertThrows(IllegalArgumentException.class,
                 () -> AnthropicResponseGuard.normalize("{\"type\":\"error\",\"error\":{\"message\":\"invalid model\"}}"));
@@ -86,5 +96,26 @@ class LlmClientTest {
         LlmClient client = new LlmClient(new FederationProperties.Llm(), new MemoryLlmSettingsStore());
         assertThrows(IllegalArgumentException.class,
                 () -> client.update(new Settings("ollama", "http://llm", "", "m")));
+    }
+
+    @Test
+    void anthropicBaseUrlAlwaysEndsWithV1Slash() {
+        assertEquals("https://api.anthropic.com/v1/", LlmClient.anthropicBaseUrl("https://api.anthropic.com"));
+        assertEquals("https://api.anthropic.com/v1/", LlmClient.anthropicBaseUrl("https://api.anthropic.com/v1"));
+        assertEquals("https://api.anthropic.com/v1/", LlmClient.anthropicBaseUrl("https://api.anthropic.com/v1/"));
+        assertEquals(
+                "https://aigateway.venusgroup.com.cn/ai/zhipu/anthropic/v1/",
+                LlmClient.anthropicBaseUrl("https://aigateway.venusgroup.com.cn/ai/zhipu/anthropic"));
+        assertEquals(
+                "https://open.bigmodel.cn/api/anthropic/v1/",
+                LlmClient.anthropicBaseUrl("https://open.bigmodel.cn/api/anthropic/"));
+    }
+
+    @Test
+    void venusGatewayErrorIsExplained() {
+        IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
+                () -> AnthropicResponseGuard.normalize("{\"code\":500,\"msg\":\"404 NOT_FOUND\",\"success\":false}"));
+        assertTrue(error.getMessage().contains("404"));
+        assertTrue(error.getMessage().contains("/v1"));
     }
 }

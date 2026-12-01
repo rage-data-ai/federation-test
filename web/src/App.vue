@@ -682,7 +682,11 @@ function cycleTheme() {
         </label>
         <label>
           接口地址
-          <input v-model="llmForm.baseUrl" required placeholder="https://api.openai.com/v1 或 http://127.0.0.1:11434/v1" />
+          <input
+            v-model="llmForm.baseUrl"
+            required
+            placeholder="OpenAI: …/v1；Anthropic: …/anthropic 或 …/v1（会请求 /v1/messages）"
+          />
         </label>
         <label>
           API Key

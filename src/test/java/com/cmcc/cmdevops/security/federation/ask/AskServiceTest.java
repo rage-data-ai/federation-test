@@ -34,6 +34,7 @@ import com.cmcc.cmdevops.security.federation.ask.knowledge.MemoryAskKnowledgeSto
 import com.cmcc.cmdevops.security.federation.ask.knowledge.KnowledgeTools;
 import com.cmcc.cmdevops.security.federation.chatflow.DefaultFlows;
 import com.cmcc.cmdevops.security.federation.chatflow.FlowRunner;
+import com.cmcc.cmdevops.security.federation.chatflow.MemoryLlmNodeMemoryStore;
 import com.cmcc.cmdevops.security.federation.chatflow.FlowModels.PublishedApp;
 import com.cmcc.cmdevops.security.federation.ask.ontologytools.HashingTermEmbedder;
 import com.cmcc.cmdevops.security.federation.config.FederationProperties;
@@ -380,7 +381,7 @@ class AskServiceTest {
 
     /** 经默认白盒 DAG 跑问数（已删除黑盒 AskService.ask）。 */
     private void runAsk(AskService ask, AskRequest request) {
-        FlowRunner runner = new FlowRunner(ask, mock(KnowledgeTools.class), new FederationProperties());
+        FlowRunner runner = new FlowRunner(ask, mock(KnowledgeTools.class), new FederationProperties(), new MemoryLlmNodeMemoryStore());
         runner.run(
                 new PublishedApp(DefaultFlows.DEFAULT_APP_ID, "智能问数", 1L, "fv-test", DefaultFlows.builtinAsk()),
                 request,

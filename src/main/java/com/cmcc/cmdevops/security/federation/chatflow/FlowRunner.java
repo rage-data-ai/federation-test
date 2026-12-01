@@ -42,11 +42,17 @@ public class FlowRunner {
     private final AskService askService;
     private final KnowledgeTools knowledgeTools;
     private final FederationProperties properties;
+    private final LlmNodeMemoryStore nodeMemory;
 
-    public FlowRunner(AskService askService, KnowledgeTools knowledgeTools, FederationProperties properties) {
+    public FlowRunner(
+            AskService askService,
+            KnowledgeTools knowledgeTools,
+            FederationProperties properties,
+            LlmNodeMemoryStore nodeMemory) {
         this.askService = askService;
         this.knowledgeTools = knowledgeTools;
         this.properties = properties;
+        this.nodeMemory = nodeMemory == null ? new MemoryLlmNodeMemoryStore() : nodeMemory;
     }
 
     public void run(PublishedApp app, AskRequest request, AskListener listener) {
@@ -91,7 +97,7 @@ public class FlowRunner {
                 emitNodeStart(listener, node, inputs);
                 AskStageResult result;
                 try {
-                    result = executeNode(node, nodeRequest, recorder, inputs, pool, state);
+                    result = executeNode(node, nodeRequest, recorder, inputs, pool, state, preview, appId);
                 } catch (RuntimeException e) {
                     emitNodeFinish(listener, node, "error", e.getMessage(), elapsedMs(startedAt), Map.of());
                     throw e;
@@ -164,13 +170,15 @@ public class FlowRunner {
             AskListener recorder,
             Map<String, Object> inputs,
             FlowVariablePool pool,
-            AskFlowState state) {
+            AskFlowState state,
+            boolean preview,
+            String appId) {
         return switch (node.type()) {
             case "start" -> {
                 Map<String, Object> outs = new LinkedHashMap<>();
                 outs.put("query", pool.sys().get("query"));
-                outs.put("history", pool.sys().get("history"));
                 outs.put("conversation_id", pool.sys().get("conversation_id"));
+                // history 不写出：大模型记忆按节点落库，不走变量引用
                 yield AskStageResult.of("default", outs);
             }
             case "end" -> {
@@ -196,7 +204,7 @@ public class FlowRunner {
             }
             case "insight", "llm_chat" ->
                     // 上游只写池；最终 answer 必须由回答节点发出
-                    runResolvedLlm(node, nodeRequest, recorder, inputs, pool, state);
+                    runResolvedLlm(node, nodeRequest, recorder, inputs, pool, state, preview, appId);
             case "answer" -> runAnswerNode(node, inputs, pool, recorder);
             case "builtin_ask" -> throw new IllegalArgumentException(
                     "builtin_ask 已移除，请使用 knowledge/ontology/metadata/llm_chat 白盒图");
@@ -211,6 +219,10 @@ public class FlowRunner {
                 || "default".equals(outcome)
                 || "true".equals(outcome)
                 || "false".equals(outcome)
+                || "是".equals(outcome)
+                || "否".equals(outcome)
+                || "满足条件".equals(outcome)
+                || "不满足条件".equals(outcome)
                 || "continue".equals(outcome);
     }
 
@@ -275,7 +287,8 @@ public class FlowRunner {
         if (right != null) {
             outputs.put("right", right);
         }
-        return AskStageResult.of(ok ? "true" : "false", outputs);
+        // 与画布连线「满足条件 / 不满足条件」对齐（旧 true/false/是/否 由 FlowGraph.normalizeWhen 兼容）
+        return AskStageResult.of(ok ? "满足条件" : "不满足条件", outputs);
     }
 
     /**
@@ -327,14 +340,16 @@ public class FlowRunner {
             if (ups == null || ups.isEmpty()) {
                 continue;
             }
-            copyIfAbsent(payload, ups, "sql");
-            copyIfAbsent(payload, ups, "rows");
-            copyIfAbsent(payload, ups, "columns");
-            copyIfAbsent(payload, ups, "rowCount");
-            copyIfAbsent(payload, ups, "caliber");
-            copyIfAbsent(payload, ups, "steps");
-            copyIfAbsent(payload, ups, "knowledgeId");
-            copyIfAbsent(payload, ups, "canAnswer");
+            // 模板引用到的上游节点：除正文类字段外一并并入 SSE（sql/rows/自定义 JSON 字段等）
+            for (String key : ups.keySet()) {
+                if (key == null || key.isBlank()) {
+                    continue;
+                }
+                if ("answer".equals(key) || "outcome".equals(key) || "text".equals(key)) {
+                    continue;
+                }
+                copyIfAbsent(payload, ups, key);
+            }
         }
     }
 
@@ -372,6 +387,10 @@ public class FlowRunner {
     /**
      * 统一大模型节点：勾选 {@code sql} 时走 InsightSession（原 SQL 洞察）；否则为通用对话 Agent。
      * 旧图 {@code insight} 类型视为已勾选 sql/preference。
+     * <p>
+     * 记忆（对齐 Dify）：按 {@code (conversationId, appId, nodeId, user)} 从库加载本节点历史，
+     * 再按 {@code memoryWindowTurns} 截断后带入模型；跑完后追加本节点本轮 user/assistant。
+     * 不使用客户端上传的会话级 history 作为该节点记忆。
      */
     private AskStageResult runResolvedLlm(
             FlowNode node,
@@ -379,7 +398,9 @@ public class FlowRunner {
             AskListener listener,
             Map<String, Object> inputs,
             FlowVariablePool pool,
-            AskFlowState state) {
+            AskFlowState state,
+            boolean preview,
+            String appId) {
         String system = FlowVarRefs.asString(
                 inputs,
                 "systemPrompt",
@@ -396,19 +417,106 @@ public class FlowRunner {
         if (llmWindow < 0 && node.config().get("memoryWindowTurns") instanceof Number number) {
             llmWindow = number.intValue();
         }
-        AskRequest forLlm = llmWindow >= 0 ? trimHistory(withQuery, llmWindow) : withQuery;
+        if (llmWindow < 0) {
+            llmWindow = Math.max(0, properties.getAsk().getHistoryWindowTurns());
+        }
+        AskRequest forLlm = withNodeMemory(withQuery, node.id(), appId, listener, llmWindow, preview);
         // 正式问数与预览共用：永不在此抢发最终 answer，一律交给回答节点
+        AskStageResult result;
         if (skillSet.contains(AskSkillIds.SQL) || insightAlias) {
             ensureInsightContext(forLlm, listener, state);
-            return askService.runInsight(
+            result = askService.runInsight(
                     forLlm,
                     listener,
                     state,
                     insightAlias && skillSet.isEmpty() ? AskSkillIds.DEFAULT_INSIGHT : skillSet,
                     system,
                     false);
+        } else {
+            result = askService.runLlmChat(forLlm, listener, system, skillSet, knowledgeTools, false);
         }
-        return askService.runLlmChat(forLlm, listener, system, skillSet, knowledgeTools, false);
+        persistNodeMemory(forLlm, node.id(), appId, listener, llmWindow, preview, result);
+        return result;
+    }
+
+    /**
+     * 用节点专属记忆替换请求 history；预览不读库（空记忆）；window=0 明确无记忆。
+     */
+    private AskRequest withNodeMemory(
+            AskRequest request,
+            String nodeId,
+            String appId,
+            AskListener listener,
+            int window,
+            boolean preview) {
+        String conversationId = conversationIdOf(listener, request);
+        if (window <= 0 || preview || conversationId == null || conversationId.isBlank()) {
+            return new AskRequest(request.question(), List.of(), conversationId, request.appId());
+        }
+        String user = GatewayUser.current().name();
+        List<Turn> memory = nodeMemory.load(conversationId, nzApp(appId), nodeId, user, window);
+        return new AskRequest(request.question(), memory, conversationId, request.appId());
+    }
+
+    private void persistNodeMemory(
+            AskRequest forLlm,
+            String nodeId,
+            String appId,
+            AskListener listener,
+            int window,
+            boolean preview,
+            AskStageResult result) {
+        if (preview || window <= 0 || result == null || "error".equals(result.outcome())) {
+            return;
+        }
+        String conversationId = conversationIdOf(listener, forLlm);
+        if (conversationId == null || conversationId.isBlank()) {
+            return;
+        }
+        String assistant = assistantMemoryText(result);
+        if (assistant.isBlank()) {
+            return;
+        }
+        nodeMemory.append(
+                conversationId,
+                nzApp(appId),
+                nodeId,
+                GatewayUser.current().name(),
+                new Turn("user", forLlm.question() == null ? "" : forLlm.question()),
+                new Turn("assistant", assistant),
+                window);
+    }
+
+    private static String conversationIdOf(AskListener listener, AskRequest request) {
+        if (listener instanceof AskRunRecorder recorder) {
+            String id = recorder.conversationId();
+            if (id != null && !id.isBlank()) {
+                return id;
+            }
+        }
+        return request == null ? null : request.conversationId();
+    }
+
+    private static String nzApp(String appId) {
+        return appId == null ? "" : appId.strip();
+    }
+
+    /** 写入节点记忆的助手侧文本：优先 answer，其次澄清问句。 */
+    static String assistantMemoryText(AskStageResult result) {
+        if (result == null || result.outputs() == null) {
+            return "";
+        }
+        Map<String, Object> outputs = result.outputs();
+        Object answer = outputs.get("answer");
+        String text = FlowVarRefs.stringify(answer).strip();
+        if (!text.isBlank()) {
+            return text;
+        }
+        Object clarify = outputs.get("clarify");
+        if (clarify instanceof Map<?, ?> map && map.get("question") != null) {
+            return String.valueOf(map.get("question")).strip();
+        }
+        return "";
     }
 
     /** 缺本体/元数据且上游未跑过对应节点时补跑，使单独的「大模型+SQL」也能执行。 */
@@ -421,21 +529,6 @@ public class FlowRunner {
             askService.runMetadata(request, listener, state, true);
             state.markMetadataPrepared();
         }
-    }
-
-    private static AskRequest trimHistory(AskRequest request, int window) {
-        List<Turn> history = request.history() == null ? List.of() : request.history();
-        if (window <= 0) {
-            return new AskRequest(request.question(), List.of(), request.conversationId(), request.appId());
-        }
-        if (history.size() <= window) {
-            return request;
-        }
-        return new AskRequest(
-                request.question(),
-                new ArrayList<>(history.subList(history.size() - window, history.size())),
-                request.conversationId(),
-                request.appId());
     }
 
     @SuppressWarnings("unchecked")
@@ -499,19 +592,12 @@ public class FlowRunner {
         return new AskRequest(request.question(), request.history(), request.conversationId(), app.appId());
     }
 
+    /**
+     * 客户端上传的会话 history 仅作 {@code fed_ask_run} 审计/回看与非 LLM 阶段上下文截断；
+     * 大模型节点记忆见 {@link LlmNodeMemoryStore}，不在此处理。
+     */
     AskRequest withHistoryWindow(FlowGraph graph, AskRequest request) {
-        int window = properties.getAsk().getHistoryWindowTurns();
-        try {
-            FlowNode start = graph.node(graph.startNodeId());
-            Object raw = start.config().get("memoryWindowTurns");
-            if (raw instanceof Number number) {
-                window = Math.max(0, number.intValue());
-            } else if (raw instanceof String text && !text.isBlank()) {
-                window = Math.max(0, Integer.parseInt(text.strip()));
-            }
-        } catch (RuntimeException ignored) {
-            // 保持全局默认
-        }
+        int window = Math.max(0, properties.getAsk().getHistoryWindowTurns());
         List<Turn> history = request.history() == null ? List.of() : request.history();
         if (window <= 0 || history.size() <= window) {
             return request;

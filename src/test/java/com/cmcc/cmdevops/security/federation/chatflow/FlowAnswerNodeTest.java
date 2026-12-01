@@ -147,7 +147,8 @@ class FlowAnswerNodeTest {
         FlowRunner runner = new FlowRunner(
                 askService,
                 org.mockito.Mockito.mock(KnowledgeTools.class),
-                new FederationProperties());
+                new FederationProperties(),
+                new MemoryLlmNodeMemoryStore());
         FlowGraph graph = FlowGraph.of(
                 "start",
                 List.of(

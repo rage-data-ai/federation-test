@@ -38,7 +38,7 @@ public record FlowGraph(String startNodeId, List<FlowNode> nodes, List<FlowEdge>
      *   <li>{@code continue} 与 {@code default} 同义</li>
      *   <li>{@code answered} / {@code default}：无精确边时可回落 default</li>
      *   <li>{@code clarify}：仅走精确 clarify 边，不回落 default（避免澄清后误进回答节点）</li>
-     *   <li>其它 outcome（如 {@code true}/{@code false}/{@code error}）：无精确边即叶子终止</li>
+     *   <li>其它 outcome（如 {@code 满足条件}/{@code 不满足条件}/{@code error}）：无精确边即叶子终止</li>
      * </ul>
      */
     public String next(String fromId, String outcome) {
@@ -62,13 +62,20 @@ public record FlowGraph(String startNodeId, List<FlowNode> nodes, List<FlowEdge>
         return null;
     }
 
-    static String normalizeWhen(String when) {
+    /** 条件边：true/是 → 满足条件；false/否 → 不满足条件。 */
+    public static String normalizeWhen(String when) {
         if (when == null || when.isBlank()) {
             return "default";
         }
         String w = when.strip();
         if ("continue".equalsIgnoreCase(w)) {
             return "default";
+        }
+        if ("true".equalsIgnoreCase(w) || "是".equals(w) || "满足".equals(w)) {
+            return "满足条件";
+        }
+        if ("false".equalsIgnoreCase(w) || "否".equals(w) || "不满足".equals(w)) {
+            return "不满足条件";
         }
         return w;
     }

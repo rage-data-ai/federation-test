@@ -39,9 +39,11 @@ services:
       timeout: 5s
       retries: 12
 
-  # 单机嵌入式 etcd + 本地存储，不依赖外置 etcd/minio
+  # 单机嵌入式 etcd + 本地存储，不依赖外置 etcd/minio。
+  # 固定本机已有的 v2.6.3，pull_policy=never，避免每次去拉新版本。
   milvus:
-    image: milvusdb/milvus:v3.0.6
+    image: milvusdb/milvus:v2.6.3
+    pull_policy: never
     command: ["milvus", "run", "standalone"]
     security_opt:
       - seccomp:unconfined

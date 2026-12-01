@@ -75,11 +75,11 @@ POST   /api/v1/ask                   { question, history, conversationId?, appId
 ## 默认图
 
 ```text
-智能问数 (rev≥22，模板名 builtin_ask，已无黑盒节点):
-  start → knowledge → llm_kb → if_kb ─true→ answer_kb
-                                   └false→ ontology → metadata ─error→（叶子）
+智能问数 (rev≥32，模板名 builtin_ask，已无黑盒节点):
+  start → knowledge → llm_kb → if_kb ─满足条件→ llm_kb_ans(+sql，据知识生成并执行 SQL) → answer_kb
+                                   └不满足条件→ ontology → metadata ─error→（叶子）
                                                         └default→ llm_chat(+sql) → answer_sql
-  （正式问数 = 与编排预览同一套 DAG；上游只写池；最终输出必须经回答节点）
+  （知识作答只引知识库.result；llm_chat 节点记忆按会话+节点落库 fed_llm_node_memory；勾选 sql 同 Insight）
 
 简单对话:  start ──default──► llm_chat ──default──► answer
 ```

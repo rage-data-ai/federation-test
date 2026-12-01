@@ -83,6 +83,13 @@ function openConversation(views: AskRunView[]) {
 function startNewConversation() {
   clearTurns()
 }
+
+function onConversationDeleted(conversationId: string) {
+  if (conversationId && conversationId === activeConversationId.value) {
+    clearTurns()
+  }
+  historyRevision.value += 1
+}
 </script>
 
 <template>
@@ -120,6 +127,7 @@ function startNewConversation() {
         :revision="historyRevision"
         @select="openConversation"
         @create="startNewConversation"
+        @deleted="onConversationDeleted"
       />
     <div
       ref="scroller"

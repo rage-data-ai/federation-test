@@ -9,7 +9,7 @@ import com.cmcc.cmdevops.security.federation.chatflow.FlowModels.FlowDraft;
 import com.cmcc.cmdevops.security.federation.chatflow.FlowModels.FlowVersion;
 
 /**
- * 将内置「智能问数」升级为当前默认 DAG（检索 → llm_chat/canAnswer → if_else → 本体→元数据 → 大模型+SQL）。
+ * 将内置「智能问数」升级为当前默认 DAG（检索 → llm_chat → if_else → 知识作答/本体→元数据 → 大模型+SQL）。
  */
 final class BuiltinAskGraphMigrator {
 
@@ -49,7 +49,7 @@ final class BuiltinAskGraphMigrator {
         store.saveApp(new App(
                 app.id(),
                 app.name(),
-                "默认问数：知识检索 → 大模型(提示词 JSON/canAnswer) → 条件分流 → 本体/元数据/SQL",
+                "默认问数：知识检索 → 大模型(提示词 JSON) → 条件分流 → 知识作答或本体/元数据/SQL",
                 app.flowId(),
                 app.owner(),
                 App.PUBLISHED,

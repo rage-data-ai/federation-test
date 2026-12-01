@@ -1,5 +1,5 @@
 import type { FlowGraph } from '../types'
-import { catalogItem, edgeWhenLabel } from './nodeCatalog'
+import { catalogItem, edgeWhenLabel, normalizeEdgeWhen } from './nodeCatalog'
 
 export type NodeRunStatus = 'idle' | 'running' | 'ok' | 'error'
 
@@ -67,7 +67,7 @@ export function graphToVueFlow(graph: FlowGraph): { nodes: DagCanvasNode[]; edge
   })
   const edges: DagCanvasEdge[] = withParallelEdgeLayout(
     normalized.edges.map((edge, index) => {
-      const when = edge.when && String(edge.when).trim() ? String(edge.when).trim() : 'default'
+      const when = normalizeEdgeWhen(edge.when)
       return {
         id: `e-${edge.from}-${edge.to}-${when}-${index}`,
         source: edge.from,
@@ -138,7 +138,7 @@ export function vueFlowToGraph(
     edges: edges.map((edge) => ({
       from: edge.source,
       to: edge.target,
-      when: String(edge.data?.when || edge.label || 'default')
+      when: normalizeEdgeWhen(edge.data?.when || edge.label || 'default')
     }))
   }
   assertAcyclic(graph)

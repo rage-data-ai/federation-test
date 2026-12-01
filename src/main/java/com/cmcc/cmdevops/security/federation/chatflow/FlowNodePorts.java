@@ -46,7 +46,6 @@ public final class FlowNodePorts {
                         List.of(),
                         List.of(
                                 new Port("query", "问题", "写入 sys.query", "String"),
-                                new Port("history", "历史", "写入 sys.history", "Array"),
                                 new Port("conversation_id", "会话", "写入 sys.conversation_id", "String")),
                         Map.of()));
         SPECS.put(
@@ -59,7 +58,7 @@ public final class FlowNodePorts {
                                 new Port(
                                         "result",
                                         "检索结果",
-                                        "Array[Object]，字段对齐知识表",
+                                        "向量召回命中列表；变量名 result，引用如 {{#知识库.result#}}",
                                         "Array[Object]",
                                         KNOWLEDGE_RESULT_FIELDS)),
                         Map.of("query", "{{#sys.query#}}", "topK", 5)));
@@ -67,13 +66,21 @@ public final class FlowNodePorts {
                 "if_else",
                 new Spec(
                         List.of(
-                                new Port("left", "左值", "可绑 {{#llm_kb.canAnswer#}}", "Any"),
+                                new Port("left", "左值", "字面量或 {{#上游节点.字段#}}", "Any"),
                                 new Port("op", "运算符", "> >= < <= == != empty not_empty", "String"),
                                 new Port("right", "右值", "字面量或变量", "Any")),
                         List.of(
-                                new Port("outcome", "结果条件", "true / false", "String"),
-                                new Port("result", "布尔结果", "boolean", "Boolean")),
-                        Map.of("left", "{{#知识判定.canAnswer#}}", "op", "==", "right", true)));
+                                new Port(
+                                        "outcome",
+                                        "分流结果",
+                                        "满足条件 / 不满足条件；画布连线按此选边",
+                                        "String"),
+                                new Port(
+                                        "result",
+                                        "比较结果",
+                                        "true/false，仅供下游变量引用，不决定连线",
+                                        "Boolean")),
+                        Map.of("left", "", "op", "==", "right", true)));
         SPECS.put(
                 "ontology",
                 new Spec(
@@ -120,21 +127,25 @@ public final class FlowNodePorts {
                                 new Port(
                                         "systemPrompt",
                                         "系统提示词",
-                                        "可插入 {{#本体.context#}} / {{#元数据.report#}} / {{#知识库.result#}}",
+                                        "用 {x} 插入上游节点出参，按节点名称引用，如 {{#知识库.result#}}",
                                         "String"),
-                                new Port("memoryWindowTurns", "记忆轮数", "覆盖开始节点；0=无历史", "Number"),
+                                new Port(
+                                        "memoryWindowTurns",
+                                        "记忆轮数",
+                                        "本节点专属记忆窗口（落库）；自动带入最近 N 条该节点历史；0=关闭",
+                                        "Number"),
                                 new Port("skills", "工具技能", "勾选 sql 即联邦查询（原 SQL 洞察）", "Array")),
                         List.of(
                                 new Port(
                                         "answer",
                                         "回复",
-                                        "文本或结构化；澄清时含 clarify.question/options",
+                                        "文本；若回复含 JSON 对象则其字段一并写入变量池",
                                         "Any")),
                         Map.of(
                                 "query",
                                 "{{#sys.query#}}",
                                 "systemPrompt",
-                                "你是有帮助的中文助手。提示词中可插入 {{#知识库.result#}} 等变量。",
+                                "你是有帮助的中文助手。提示词中可插入上游变量；需要结构化字段时约定输出 JSON。",
                                 "memoryWindowTurns",
                                 12,
                                 "skills",
@@ -161,11 +172,13 @@ public final class FlowNodePorts {
         return Map.copyOf(SPECS);
     }
 
-    /** 系统变量（写入变量池的 sys.*），供前端插入变量。 */
+    /**
+     * 系统变量（写入变量池的 sys.*），供前端插入变量。
+     * 不含 history：对话历史只由大模型节点的记忆轮数自动带入上下文，不作为可引用变量暴露。
+     */
     public static List<Map<String, String>> sysVars() {
         return List.of(
                 Map.of("path", "sys.query", "label", "用户问题"),
-                Map.of("path", "sys.history", "label", "对话历史"),
                 Map.of("path", "sys.conversation_id", "label", "会话 ID"),
                 Map.of("path", "sys.app_id", "label", "应用 ID"),
                 Map.of("path", "sys.user", "label", "当前用户"));

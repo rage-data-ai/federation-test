@@ -33,7 +33,7 @@ export const NODE_CATALOG: NodeCatalogItem[] = [
   {
     type: 'if_else',
     title: '条件',
-    description: '比较分流：是 / 否',
+    description: '比较分流：满足条件 / 不满足条件',
     addable: true,
     color: '#dee2e6'
   },
@@ -48,7 +48,7 @@ export const NODE_CATALOG: NodeCatalogItem[] = [
   {
     type: 'llm_chat',
     title: '大模型对话',
-    description: '可配记忆；勾选 SQL=联邦查询；可开知识判定',
+    description: '可配记忆；勾选 SQL=联邦查询；提示词 JSON 字段写入变量池',
     addable: true,
     color: '#75b798'
   },
@@ -92,8 +92,8 @@ const LEGACY_NODES: Record<string, NodeCatalogItem> = {
  */
 export const EDGE_WHEN_OPTIONS = [
   { value: 'default', label: '默认', short: '' },
-  { value: 'true', label: '是', short: '是' },
-  { value: 'false', label: '否', short: '否' },
+  { value: '满足条件', label: '满足条件', short: '满足' },
+  { value: '不满足条件', label: '不满足条件', short: '不满足' },
   { value: 'error', label: '出错', short: '出错' },
   { value: 'answered', label: '已回答', short: '已答' },
   { value: 'clarify', label: '澄清', short: '澄清' },
@@ -104,7 +104,7 @@ export type EdgeWhenValue = (typeof EDGE_WHEN_OPTIONS)[number]['value']
 
 /** 各节点类型可画的分支（continue 仍与 default 同义，不进新建选项）。 */
 const EDGE_WHEN_BY_SOURCE: Record<string, EdgeWhenValue[]> = {
-  if_else: ['true', 'false', 'default'],
+  if_else: ['满足条件', '不满足条件', 'default'],
   ontology: ['default', 'clarify'],
   metadata: ['error', 'default'],
   llm_chat: ['default'],
@@ -115,15 +115,29 @@ const EDGE_WHEN_BY_SOURCE: Record<string, EdgeWhenValue[]> = {
   builtin_ask: ['default']
 }
 
+/** 旧图 true/false/是/否 与条件 outcome「满足条件/不满足条件」互通。 */
+export function normalizeEdgeWhen(when: string | undefined | null): string {
+  const raw = when && String(when).trim() ? String(when).trim() : 'default'
+  if (raw === 'continue') {
+    return 'default'
+  }
+  if (raw === 'true' || raw === '是' || raw === '满足') {
+    return '满足条件'
+  }
+  if (raw === 'false' || raw === '否' || raw === '不满足') {
+    return '不满足条件'
+  }
+  return raw
+}
+
 export function edgeWhenMeta(when: string): (typeof EDGE_WHEN_OPTIONS)[number] {
-  const value = when === 'continue' ? 'default' : when
+  const value = normalizeEdgeWhen(when)
   return EDGE_WHEN_OPTIONS.find((item) => item.value === value) || EDGE_WHEN_OPTIONS[0]
 }
 
 /** 画布边标签：默认不显示文字。 */
 export function edgeWhenLabel(when: string | undefined | null): string {
-  const value = when && String(when).trim() ? String(when).trim() : 'default'
-  return edgeWhenMeta(value).short
+  return edgeWhenMeta(normalizeEdgeWhen(when)).short
 }
 
 export function edgeWhenOptionsFor(sourceType: string): typeof EDGE_WHEN_OPTIONS[number][] {
@@ -136,9 +150,7 @@ export function nextEdgeWhen(
   sourceType: string,
   usedWhens: Iterable<string>
 ): EdgeWhenValue | null {
-  const used = new Set(
-    [...usedWhens].map((item) => (item && String(item).trim() ? String(item).trim() : 'default'))
-  )
+  const used = new Set([...usedWhens].map((item) => normalizeEdgeWhen(item)))
   const candidates = EDGE_WHEN_BY_SOURCE[sourceType] || ['default']
   for (const when of candidates) {
     if (!used.has(when)) {

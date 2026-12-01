@@ -57,7 +57,7 @@ class FlowPreviewTest {
         when(askService.runMetadata(any(), any(), any(), anyBoolean()))
                 .thenReturn(AskStageResult.of("error", Map.of("tables", 0)));
 
-        FlowRunner runner = new FlowRunner(askService, mock(KnowledgeTools.class), new FederationProperties());
+        FlowRunner runner = new FlowRunner(askService, mock(KnowledgeTools.class), new FederationProperties(), new MemoryLlmNodeMemoryStore());
         PublishedApp app = new PublishedApp("app-1", "预览", 0L, "preview", DefaultFlows.builtinAsk());
         List<String> events = new ArrayList<>();
         List<Object> payloads = new ArrayList<>();
@@ -101,8 +101,14 @@ class FlowPreviewTest {
                 .thenReturn(AskStageResult.of("default", Map.of("result", List.of())));
         when(askService.runLlmChat(any(), any(), any(), any(), any(), anyBoolean()))
                 .thenReturn(AskStageResult.of("default", Map.of("canAnswer", true, "answer", "hit")));
+        when(askService.runOntology(any(), any(), any(), any()))
+                .thenReturn(AskStageResult.of("continue"));
+        when(askService.runMetadata(any(), any(), any(), anyBoolean()))
+                .thenReturn(AskStageResult.of("continue", Map.of("tables", 1)));
+        when(askService.runInsight(any(), any(), any(), any(), any(), anyBoolean()))
+                .thenReturn(AskStageResult.of("answered", Map.of("answer", "hit")));
 
-        FlowRunner runner = new FlowRunner(askService, mock(KnowledgeTools.class), new FederationProperties());
+        FlowRunner runner = new FlowRunner(askService, mock(KnowledgeTools.class), new FederationProperties(), new MemoryLlmNodeMemoryStore());
         runner.run(
                 new PublishedApp("app-1", "问数", 1L, "fv-1", DefaultFlows.builtinAsk()),
                 new AskRequest("q", List.of()),

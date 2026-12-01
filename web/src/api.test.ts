@@ -6,6 +6,7 @@ import {
   authLogin,
   authRegister,
   dispatchSseChunk,
+  deleteAskConversation,
   getAskConversation,
   listAskConversations,
   listAskSuggestions,
@@ -107,6 +108,13 @@ describe('ask feedback requests', () => {
 
     await getAskConversation('conv/1')
     expect(lastCall().path).toBe('/api/v1/ask/conversations/conv%2F1')
+
+    await deleteAskConversation('conv/1')
+    expect(lastCall()).toEqual({
+      path: '/api/v1/ask/conversations/conv%2F1',
+      method: 'DELETE',
+      body: undefined
+    })
   })
 
   it('lists suggestions with only the filters that are set', async () => {

@@ -44,7 +44,19 @@ export const AGENT_MODELS: AgentModel[] = [
     id: 'claude-sonnet-4-5',
     label: 'Claude Sonnet 4.5',
     protocol: 'anthropic',
-    baseUrl: 'https://api.anthropic.com'
+    baseUrl: 'https://api.anthropic.com/v1'
+  },
+  {
+    id: 'glm-anthropic',
+    label: '智谱 Anthropic',
+    protocol: 'anthropic',
+    baseUrl: 'https://open.bigmodel.cn/api/anthropic'
+  },
+  {
+    id: 'glm-venus-anthropic',
+    label: 'Venus 智谱 Anthropic',
+    protocol: 'anthropic',
+    baseUrl: 'https://aigateway.venusgroup.com.cn/ai/zhipu/anthropic'
   },
   {
     id: 'qwen-plus',

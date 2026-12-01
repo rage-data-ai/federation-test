@@ -10,6 +10,7 @@ import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -65,7 +66,7 @@ class FlowRunnerTest {
         when(askService.runInsight(any(), any(), any(), any(), any(), anyBoolean()))
                 .thenReturn(AskStageResult.of("answered", Map.of("answer", "ok", "sql", "select 1")));
 
-        FlowRunner runner = new FlowRunner(askService, mock(KnowledgeTools.class), new FederationProperties());
+        FlowRunner runner = new FlowRunner(askService, mock(KnowledgeTools.class), new FederationProperties(), new MemoryLlmNodeMemoryStore());
         PublishedApp app = new PublishedApp("app-1", "问数", 1L, "fv-1", DefaultFlows.builtinAsk());
         List<String> events = new ArrayList<>();
         runner.run(app, new AskRequest("q", List.of()), (event, data) -> events.add(event));
@@ -90,16 +91,22 @@ class FlowRunnerTest {
         when(askService.runLlmChat(any(), any(), any(), any(), any(), anyBoolean()))
                 .thenReturn(AskStageResult.of(
                         "default", Map.of("canAnswer", true, "answer", "hit")));
+        when(askService.runOntology(any(), any(), any(), any()))
+                .thenReturn(AskStageResult.of("continue"));
+        when(askService.runMetadata(any(), any(), any(), anyBoolean()))
+                .thenReturn(AskStageResult.of("continue", Map.of("tables", 1)));
+        when(askService.runInsight(any(), any(), any(), any(), any(), anyBoolean()))
+                .thenReturn(AskStageResult.of("answered", Map.of("answer", "hit", "sql", "select 1")));
 
-        FlowRunner runner = new FlowRunner(askService, mock(KnowledgeTools.class), new FederationProperties());
+        FlowRunner runner = new FlowRunner(askService, mock(KnowledgeTools.class), new FederationProperties(), new MemoryLlmNodeMemoryStore());
         PublishedApp app = new PublishedApp("app-1", "问数", 1L, "fv-1", DefaultFlows.builtinAsk());
         runner.run(app, new AskRequest("q", List.of()), (event, data) -> {
         });
 
         verify(askService).runKnowledge(any(), any(), any(), anyInt());
-        verify(askService).runLlmChat(any(), eq(recorder), any(), any(), any(), anyBoolean());
-        verify(askService, never()).runOntology(any(), any(), any(), any());
-        verify(askService, never()).runInsight(any(), any(), any(), any(), any(), anyBoolean());
+        // 判定走 llm_chat；知识作答勾选 sql → Insight（必要时补本体/元数据）
+        verify(askService, times(1)).runLlmChat(any(), eq(recorder), any(), any(), any(), anyBoolean());
+        verify(askService).runInsight(any(), eq(recorder), any(), any(), any(), eq(false));
     }
 
     @Test
@@ -118,7 +125,7 @@ class FlowRunnerTest {
         when(askService.runMetadata(any(), any(), any(), anyBoolean()))
                 .thenReturn(AskStageResult.of("error", Map.of("tables", 0)));
 
-        FlowRunner runner = new FlowRunner(askService, mock(KnowledgeTools.class), new FederationProperties());
+        FlowRunner runner = new FlowRunner(askService, mock(KnowledgeTools.class), new FederationProperties(), new MemoryLlmNodeMemoryStore());
         PublishedApp app = new PublishedApp("app-1", "问数", 1L, "fv-1", DefaultFlows.builtinAsk());
         runner.run(app, new AskRequest("q", List.of()), (event, data) -> {
         });
@@ -131,9 +138,9 @@ class FlowRunnerTest {
 
     @Test
     void ifElseComparesHitCount() {
-        assertEquals("true", FlowRunner.evaluateIfElse(Map.of("left", 2, "op", ">", "right", 0)).outcome());
-        assertEquals("false", FlowRunner.evaluateIfElse(Map.of("left", 0, "op", ">", "right", 0)).outcome());
-        assertEquals("true", FlowRunner.evaluateIfElse(Map.of("left", List.of(1), "op", "not_empty")).outcome());
+        assertEquals("满足条件", FlowRunner.evaluateIfElse(Map.of("left", 2, "op", ">", "right", 0)).outcome());
+        assertEquals("不满足条件", FlowRunner.evaluateIfElse(Map.of("left", 0, "op", ">", "right", 0)).outcome());
+        assertEquals("满足条件", FlowRunner.evaluateIfElse(Map.of("left", List.of(1), "op", "not_empty")).outcome());
     }
 
     @Test
@@ -148,7 +155,7 @@ class FlowRunnerTest {
                         new FlowEdge("start", "ask", "default"),
                         new FlowEdge("ask", "ans_end", "default")));
         AskService askService = mock(AskService.class);
-        FlowRunner runner = new FlowRunner(askService, mock(KnowledgeTools.class), new FederationProperties());
+        FlowRunner runner = new FlowRunner(askService, mock(KnowledgeTools.class), new FederationProperties(), new MemoryLlmNodeMemoryStore());
         PublishedApp app = new PublishedApp("app-legacy", "旧问数", 1L, "fv-1", legacy);
         IllegalArgumentException thrown = assertThrows(
                 IllegalArgumentException.class,
@@ -172,7 +179,7 @@ class FlowRunnerTest {
             return AskStageResult.of("default", Map.of("answer", "你好"));
         });
 
-        FlowRunner runner = new FlowRunner(askService, mock(KnowledgeTools.class), new FederationProperties());
+        FlowRunner runner = new FlowRunner(askService, mock(KnowledgeTools.class), new FederationProperties(), new MemoryLlmNodeMemoryStore());
         List<String> events = new ArrayList<>();
         PublishedApp app = new PublishedApp("app-2", "对话", 2L, "fv-2", DefaultFlows.llmChat());
         runner.run(app, new AskRequest("hi", List.of()), (event, data) -> events.add(event));
@@ -191,7 +198,7 @@ class FlowRunnerTest {
         when(askService.runMetadata(any(), any(), any(), eq(true))).thenReturn(AskStageResult.of("continue"));
         when(askService.runInsight(any(), any(), any(), any(), any(), anyBoolean()))
                 .thenReturn(AskStageResult.of("answered", Map.of("answer", "n", "sql", "select 1", "rowCount", 1L)));
-        FlowRunner runner = new FlowRunner(askService, mock(KnowledgeTools.class), new FederationProperties());
+        FlowRunner runner = new FlowRunner(askService, mock(KnowledgeTools.class), new FederationProperties(), new MemoryLlmNodeMemoryStore());
         FlowGraph graph = FlowGraph.of(
                 "start",
                 List.of(
@@ -216,17 +223,45 @@ class FlowRunnerTest {
     }
 
     @Test
-    void llmChatMemoryWindowOverridesHistory() {
+    void llmChatUsesPerNodeMemoryNotClientHistory() {
         AskService askService = mock(AskService.class);
         AskRunRecorder recorder = mock(AskRunRecorder.class);
         when(askService.beginRun(any(), any(), anyBoolean())).thenReturn(recorder);
+        when(recorder.conversationId()).thenReturn("conv-mem");
         when(askService.runLlmChat(any(), any(), any(), any(), any(), anyBoolean()))
-                .thenReturn(AskStageResult.of("default", Map.of("answer", "ok")));
-        FlowRunner runner = new FlowRunner(askService, mock(KnowledgeTools.class), new FederationProperties());
+                .thenReturn(AskStageResult.of("default", Map.of("answer", "a4")));
+        MemoryLlmNodeMemoryStore memory = new MemoryLlmNodeMemoryStore();
+        // 预置该节点记忆；客户端 history 应被忽略
+        memory.append(
+                "conv-mem",
+                "app-llm-mem",
+                "chat",
+                "alice",
+                new Turn("user", "q1"),
+                new Turn("assistant", "a1"),
+                10);
+        memory.append(
+                "conv-mem",
+                "app-llm-mem",
+                "chat",
+                "alice",
+                new Turn("user", "q2"),
+                new Turn("assistant", "a2"),
+                10);
+        memory.append(
+                "conv-mem",
+                "app-llm-mem",
+                "chat",
+                "alice",
+                new Turn("user", "q3"),
+                new Turn("assistant", "a3"),
+                10);
+        FlowRunner runner =
+                new FlowRunner(askService, mock(KnowledgeTools.class), new FederationProperties(), memory);
         FlowGraph graph = FlowGraph.of(
                 "start",
                 List.of(
-                        new FlowNode("start", "start", "开始", Map.of("memoryWindowTurns", 50)),
+                        new FlowNode("start", "start", "开始", Map.of()),
                         new FlowNode(
                                 "chat",
                                 "llm_chat",
@@ -236,24 +271,71 @@ class FlowRunnerTest {
                 List.of(
                         new FlowEdge("start", "chat", "default"),
                         new FlowEdge("chat", "ans_end", "default")));
-        List<Turn> history = List.of(
-                new Turn("user", "q1"),
-                new Turn("assistant", "a1"),
-                new Turn("user", "q2"),
-                new Turn("assistant", "a2"),
-                new Turn("user", "q3"),
-                new Turn("assistant", "a3"));
+        List<Turn> clientHistory = List.of(
+                new Turn("user", "client-old"),
+                new Turn("assistant", "should-ignore"));
         runner.run(
                 new PublishedApp("app-llm-mem", "对话", 1L, "fv", graph),
-                new AskRequest("q4", history),
+                new AskRequest("q4", clientHistory, "conv-mem", "app-llm-mem"),
                 (event, data) -> {
                 });
         verify(askService).runLlmChat(
                 argThat(req -> {
                     assertEquals(2, req.history().size());
                     assertEquals("q3", req.history().get(0).content());
+                    assertEquals("a3", req.history().get(1).content());
                     return true;
                 }),
+                any(),
+                any(),
+                any(),
+                any(),
+                anyBoolean());
+        // 跑完后应追加本轮
+        List<Turn> after = memory.load("conv-mem", "app-llm-mem", "chat", "alice", 10);
+        assertEquals("q4", after.get(after.size() - 2).content());
+        assertEquals("a4", after.get(after.size() - 1).content());
+    }
+
+    @Test
+    void differentLlmNodesHaveIsolatedMemory() {
+        AskService askService = mock(AskService.class);
+        AskRunRecorder recorder = mock(AskRunRecorder.class);
+        when(askService.beginRun(any(), any(), anyBoolean())).thenReturn(recorder);
+        when(recorder.conversationId()).thenReturn("conv-iso");
+        when(askService.runLlmChat(any(), any(), any(), any(), any(), anyBoolean()))
+                .thenReturn(AskStageResult.of("default", Map.of("answer", "from-b")));
+        MemoryLlmNodeMemoryStore memory = new MemoryLlmNodeMemoryStore();
+        memory.append(
+                "conv-iso",
+                "app-iso",
+                "llm_a",
+                "alice",
+                new Turn("user", "only-a"),
+                new Turn("assistant", "mem-a"),
+                12);
+        FlowRunner runner =
+                new FlowRunner(askService, mock(KnowledgeTools.class), new FederationProperties(), memory);
+        FlowGraph graph = FlowGraph.of(
+                "start",
+                List.of(
+                        new FlowNode("start", "start", "开始", Map.of()),
+                        new FlowNode(
+                                "llm_b",
+                                "llm_chat",
+                                "节点B",
+                                Map.of("memoryWindowTurns", 12, "systemPrompt", "b", "skills", List.of())),
+                        new FlowNode("ans_end", "answer", "回答", Map.of("inputs", Map.of("text", "{{#节点B.answer#}}")))),
+                List.of(
+                        new FlowEdge("start", "llm_b", "default"),
+                        new FlowEdge("llm_b", "ans_end", "default")));
+        runner.run(
+                new PublishedApp("app-iso", "隔离", 1L, "fv", graph),
+                new AskRequest("q", List.of(), "conv-iso", "app-iso"),
+                (event, data) -> {
+                });
+        verify(askService).runLlmChat(
+                argThat(req -> req.history() == null || req.history().isEmpty()),
                 any(),
                 any(),
                 any(),
@@ -262,19 +344,20 @@ class FlowRunnerTest {
     }
 
     @Test
-    void startNodeMemoryWindowTrimsHistory() {
+    void globalHistoryWindowTrimsHistoryIgnoringStartMemory() {
         AskService askService = mock(AskService.class);
         AskRunRecorder recorder = mock(AskRunRecorder.class);
         when(askService.beginRun(any(), any(), anyBoolean())).thenReturn(recorder);
         when(askService.runKnowledge(any(), any(), any(), anyInt()))
                 .thenReturn(AskStageResult.of("default", Map.of("result", List.of())));
         FederationProperties props = new FederationProperties();
-        props.getAsk().setHistoryWindowTurns(50);
-        FlowRunner runner = new FlowRunner(askService, mock(KnowledgeTools.class), props);
+        props.getAsk().setHistoryWindowTurns(2);
+        FlowRunner runner = new FlowRunner(askService, mock(KnowledgeTools.class), props, new MemoryLlmNodeMemoryStore());
         FlowGraph graph = FlowGraph.of(
                 "start",
                 List.of(
-                        new FlowNode("start", "start", "开始", Map.of("memoryWindowTurns", 2)),
+                        // 开始节点即使残留 memoryWindowTurns 也不再生效
+                        new FlowNode("start", "start", "开始", Map.of("memoryWindowTurns", 50)),
                         new FlowNode("knowledge", "knowledge", "知识库", Map.of("topK", 5)),
                         new FlowNode("ans_end", "answer", "回答", Map.of("inputs", Map.of("text", "{{#sys.query#}}")))),
                 List.of(
@@ -294,8 +377,7 @@ class FlowRunnerTest {
                 argThat(req -> {
                     assertEquals(2, req.history().size());
                     assertEquals("q3", req.history().get(0).content());
-                    assertEquals("a3", req.history().get(1).content());
-                    return true;
+                    assertEquals("a3", req.history().get(1).content());                    return true;
                 }),
                 any(),
                 eq(false));
@@ -325,7 +407,7 @@ class FlowRunnerTest {
             outer[0] = invocation.getArgument(1);
             return recorder;
         });
-        FlowRunner runner = new FlowRunner(askService, mock(KnowledgeTools.class), new FederationProperties());
+        FlowRunner runner = new FlowRunner(askService, mock(KnowledgeTools.class), new FederationProperties(), new MemoryLlmNodeMemoryStore());
         FlowGraph graph = FlowGraph.of(
                 "start",
                 List.of(
@@ -392,7 +474,7 @@ class FlowRunnerTest {
         });
         when(askService.runLlmChat(any(), any(), any(), any(), any(), anyBoolean()))
                 .thenReturn(AskStageResult.of("default", Map.of("answer", "hi")));
-        FlowRunner runner = new FlowRunner(askService, mock(KnowledgeTools.class), new FederationProperties());
+        FlowRunner runner = new FlowRunner(askService, mock(KnowledgeTools.class), new FederationProperties(), new MemoryLlmNodeMemoryStore());
         FlowGraph graph = FlowGraph.of(
                 "start",
                 List.of(

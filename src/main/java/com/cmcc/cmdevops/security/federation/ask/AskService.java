@@ -628,26 +628,21 @@ public class AskService {
         Object answerOut = outputs.getOrDefault("answer", raw);
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("answer", answerOut);
-        payload.put("sql", outputs.get("sql"));
-        payload.put("caliber", outputs.getOrDefault("caliber", List.of()));
+        for (Map.Entry<String, Object> entry : outputs.entrySet()) {
+            String key = entry.getKey();
+            if (key == null || key.isBlank() || "answer".equals(key) || entry.getValue() == null) {
+                continue;
+            }
+            payload.putIfAbsent(key, entry.getValue());
+        }
         payload.put("steps", List.of(Map.of("agent", "llm_chat", "skills", List.copyOf(skillSet))));
-        if (outputs.containsKey("canAnswer")) {
-            payload.put("canAnswer", outputs.get("canAnswer"));
-        }
-        if (outputs.get("knowledgeId") != null) {
-            payload.put("knowledgeId", outputs.get("knowledgeId"));
-        }
         Clarify clarified = clarifyFrom(outputs.get("clarify"));
         if (clarified != null) {
             listener.emit("clarify", clarified);
             payload.put("clarify", clarifyPayload(clarified));
             payload.put("answer", outputs.get("answer"));
-        } else if (Boolean.FALSE.equals(outputs.get("canAnswer"))) {
-            // canAnswer=false：仅写出变量供 if_else，不发最终 answer
-            listener.emit(
-                    "stage",
-                    Map.of("name", "llm", "message", "判定不能直接作答", "canAnswer", false));
         } else if (emitFinalAnswer) {
+            // 是否发最终 answer 只看调用方；JSON 字段（含 canAnswer）一律在变量池，无特殊模式
             listener.emit("answer", payload);
         }
         return AskStageResult.of(clarified != null ? "clarify" : "default", outputs);

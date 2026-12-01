@@ -54,6 +54,13 @@ public class AskFeedbackController {
         return service.conversation(id);
     }
 
+    /** 删除当前用户的一段对话。 */
+    @DeleteMapping("/conversations/{id}")
+    public Map<String, Object> deleteConversation(@PathVariable("id") String id) {
+        service.deleteConversation(id);
+        return Map.of("success", true);
+    }
+
     @GetMapping("/runs/{id}")
     public RunView run(@PathVariable("id") String id) {
         return service.run(id);

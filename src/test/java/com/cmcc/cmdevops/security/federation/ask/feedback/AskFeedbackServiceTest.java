@@ -317,6 +317,25 @@ class AskFeedbackServiceTest {
         assertThrows(IllegalArgumentException.class, () -> service.conversation(" "));
     }
 
+    @Test
+    void deleteConversationRemovesOwnRunsOnly() {
+        as("alice");
+        service.rate("run-alice", "up");
+        service.deleteConversation("conv-alice");
+
+        assertEquals(HttpStatus.NOT_FOUND,
+                assertThrows(ResponseStatusException.class, () -> service.conversation("conv-alice")).getStatusCode());
+        assertEquals(HttpStatus.NOT_FOUND,
+                assertThrows(ResponseStatusException.class, () -> service.run("run-alice")).getStatusCode());
+        assertEquals(HttpStatus.NOT_FOUND,
+                assertThrows(ResponseStatusException.class, () -> service.deleteConversation("conv-alice")).getStatusCode());
+
+        as("bob");
+        assertEquals(1, service.conversation("conv-bob").size());
+        assertEquals(HttpStatus.NOT_FOUND,
+                assertThrows(ResponseStatusException.class, () -> service.deleteConversation("conv-alice")).getStatusCode());
+    }
+
     private static AskRun run(String id, String conversationId, String user, String status, long createdAt) {
         return new AskRun(id, conversationId, user, null, "问题 " + id, List.of(), status, "回答", "SELECT 1", Map.of(),
                 null, createdAt, 5);

@@ -460,6 +460,12 @@ export function getAskConversation(conversationId: string) {
   return request<AskRunView[]>(`/api/v1/ask/conversations/${encodeURIComponent(conversationId)}`)
 }
 
+export function deleteAskConversation(conversationId: string) {
+  return request<Json>(`/api/v1/ask/conversations/${encodeURIComponent(conversationId)}`, {
+    method: 'DELETE'
+  })
+}
+
 export function getAskRun(runId: string) {
   return request<AskRunView>(`/api/v1/ask/runs/${encodeURIComponent(runId)}`)
 }

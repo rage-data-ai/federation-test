@@ -24,7 +24,8 @@ import {
   catalogItem,
   edgeWhenLabel,
   edgeWhenOptionsFor,
-  nextEdgeWhen
+  nextEdgeWhen,
+  normalizeEdgeWhen
 } from '../../flow/nodeCatalog'
 import { asRef, parseRef, portsFor, setPortsCatalog, sysVars } from '../../flow/nodePorts'
 import { skillsBindableOn, skillsForNode, type AskSkillId } from '../../flow/skillCatalog'
@@ -97,6 +98,8 @@ const editingNode = computed(
 const editingEdge = computed(
   () => edges.value.find((edge) => edge.id === editingEdgeId.value) || null
 )
+/** 未选节点/连线时不占右侧属性栏（点画布空白应只留画布）。 */
+const inspectorOpen = computed(() => !!(editingNode.value || editingEdge.value))
 const addable = computed(() => NODE_CATALOG.filter((item) => item.addable))
 
 const IF_ELSE_OPS = [
@@ -121,7 +124,7 @@ function nodeData(node: { id?: string; data?: Partial<DagNodeData> } | null | un
 }
 
 function edgePathKey(edge: { source?: string; target?: string; data?: { when?: string } }) {
-  return `${edge.source || ''}->${edge.target || ''}:${String(edge.data?.when || 'default')}`
+  return `${edge.source || ''}->${edge.target || ''}:${normalizeEdgeWhen(edge.data?.when)}`
 }
 
 function applyNodeStatuses() {
@@ -332,7 +335,7 @@ function defaultConfig(type: string): Record<string, unknown> {
     }
   }
   if (type === 'start') {
-    return { memoryWindowTurns: 12 }
+    return {}
   }
   if (type === 'knowledge') {
     return { ...base, topK: 5, skills: ['knowledge'] }
@@ -340,7 +343,7 @@ function defaultConfig(type: string): Record<string, unknown> {
   if (type === 'if_else') {
     return {
       ...base,
-      left: '{{#知识判定.canAnswer#}}',
+      left: '',
       op: '==',
       right: true
     }
@@ -479,24 +482,32 @@ type VarPathItem = { path: string; label: string; group: string }
 function availableVarPaths(currentNodeId: string): VarPathItem[] {
   void portsEpoch.value
   const upstream = upstreamNodeIds(currentNodeId, edges.value)
-  const paths: VarPathItem[] = sysVars().map((item) => ({
-    path: item.path,
-    label: item.label,
-    group: '系统'
-  }))
+  // history 不进变量选择器：只由大模型「对话记忆」自动带入上下文
+  const paths: VarPathItem[] = sysVars()
+    .filter((item) => item.path !== 'sys.history')
+    .map((item) => ({
+      path: item.path,
+      label: item.label,
+      group: '系统'
+    }))
   for (const node of nodes.value) {
     if (node.id === currentNodeId || !upstream.has(node.id)) {
       continue
     }
     const data = nodeData(node)
+    // 变量路径按节点「名称」引用（与运行时变量池一致），不用内部 id
     const title = String(data.title || node.id).trim() || String(node.id)
-    const group = `${title}（${catalogItem(data.flowType).title}）`
+    const group = title
     for (const port of portsFor(data.flowType).outputs) {
+      if (port.name === 'history') {
+        continue
+      }
       const base = `${title}.${port.name}`
       const typeHint = port.dataType ? ` · ${port.dataType}` : ''
+      const desc = String(port.description || '').trim()
       paths.push({
         path: base,
-        label: `${port.label}${typeHint}`,
+        label: desc ? `${port.label}${typeHint} — ${desc}` : `${port.label}${typeHint}`,
         group
       })
       if (port.dataType === 'Object' && port.fields?.length) {
@@ -590,6 +601,10 @@ function pickVarIntoPrompt(path: string) {
   }
   insertVarIntoPrompt(path, field)
   varPicker.value = { field: '', filter: '' }
+}
+
+function insertVarTitle(path: string) {
+  return `插入 ${asRef(path)}`
 }
 
 function closeVarPicker() {
@@ -741,17 +756,18 @@ function updateNodePrompt(prompt: string) {
   commit()
 }
 
-function updateEdgeWhen(when: string) {
+function updateEdgeWhen(rawWhen: string) {
   if (!editingEdge.value || props.readonly) {
     return
   }
+  const when = normalizeEdgeWhen(rawWhen)
   const current = editingEdge.value
   const clash = edges.value.some(
     (edge) =>
       edge.id !== current.id &&
       edge.source === current.source &&
       edge.target === current.target &&
-      String(edge.data?.when || 'default') === when
+      normalizeEdgeWhen(edge.data?.when) === when
   )
   if (clash) {
     return
@@ -798,7 +814,6 @@ const selectedPorts = computed(() => {
 /** LLM 节点：记忆 / 提示词 / 技能已有专用区，不再重复列出端口表单。 */
 const HIDDEN_INPUT_PORTS: Record<string, string[]> = {
   llm_chat: ['query', 'memoryWindowTurns', 'skills', 'systemPrompt'],
-  start: ['memoryWindowTurns'],
   insight: ['skills'],
   ontology: ['skills']
 }
@@ -826,7 +841,7 @@ const visibleInputPorts = computed(() => {
 </script>
 
 <template>
-  <div class="dag" :class="{ readonly }">
+  <div class="dag" :class="{ readonly, 'inspector-open': inspectorOpen }">
     <aside class="palette" aria-label="节点调色板">
       <h3>节点</h3>
       <button
@@ -838,7 +853,6 @@ const visibleInputPorts = computed(() => {
         draggable="true"
         :style="{ '--swatch': item.color }"
         @dragstart="onPaletteDragStart($event, item.type)"
-        @click="addNode(item.type)"
       >
         <span class="swatch" aria-hidden="true" />
         <span>
@@ -880,7 +894,7 @@ const visibleInputPorts = computed(() => {
       <p v-if="localError" class="err" role="alert">{{ localError }}</p>
     </div>
 
-    <aside class="inspector" aria-label="节点属性">
+    <aside v-if="inspectorOpen" class="inspector" aria-label="节点属性">
       <template v-if="editingNode">
         <div class="inspector-head">
           <div class="name-block">
@@ -897,8 +911,8 @@ const visibleInputPorts = computed(() => {
           </div>
           <button type="button" class="ghost" @click="closeInspector">关闭</button>
         </div>
-        <label v-if="selectedData.flowType === 'start' || selectedData.flowType === 'llm_chat'">
-          对话记忆（最近 N 条）
+        <label v-if="selectedData.flowType === 'llm_chat'">
+          节点记忆（最近 N 条）
           <input
             :value="
               Number(
@@ -914,17 +928,15 @@ const visibleInputPorts = computed(() => {
             max="100"
             :disabled="readonly"
             @change="
-              selectedData.flowType === 'llm_chat'
-                ? updateInputValue(
-                    'memoryWindowTurns',
-                    Number(($event.target as HTMLInputElement).value) || 0
-                  )
-                : updateNodeConfig(
-                    'memoryWindowTurns',
-                    Number(($event.target as HTMLInputElement).value) || 0
-                  )
+              updateInputValue(
+                'memoryWindowTurns',
+                Number(($event.target as HTMLInputElement).value) || 0
+              )
             "
           />
+          <small class="hint">
+            仅本大模型节点：按会话落库，自动带入该节点历史；与其它节点互不影响。0=关闭。
+          </small>
         </label>
         <fieldset
           v-if="visibleInputPorts.length"
@@ -1041,11 +1053,12 @@ const visibleInputPorts = computed(() => {
                           :key="item.path"
                           type="button"
                           class="var-item"
+                          :title="insertVarTitle(item.path)"
                           @mousedown.prevent="pickVarIntoPrompt(item.path)"
                         >
                           <span class="var-x">{x}</span>
+                          <code class="var-path">{{ item.path }}</code>
                           <span class="var-label">{{ item.label }}</span>
-                          <code>{{ item.path }}</code>
                         </button>
                       </div>
                     </template>
@@ -1082,7 +1095,7 @@ const visibleInputPorts = computed(() => {
                   :key="item.path"
                   :value="item.path"
                 >
-                  {{ item.group }} / {x} {{ item.label }}
+                  {{ item.path }} — {{ item.label }}
                 </option>
               </select>
               <input
@@ -1174,11 +1187,12 @@ const visibleInputPorts = computed(() => {
                       :key="item.path"
                       type="button"
                       class="var-item"
+                      :title="insertVarTitle(item.path)"
                       @mousedown.prevent="pickVarIntoPrompt(item.path)"
                     >
                       <span class="var-x">{x}</span>
+                      <code class="var-path">{{ item.path }}</code>
                       <span class="var-label">{{ item.label }}</span>
-                      <code>{{ item.path }}</code>
                     </button>
                   </div>
                 </template>
@@ -1222,6 +1236,14 @@ const visibleInputPorts = computed(() => {
           <p v-if="selectedData.flowType === 'llm_chat'" class="hint">
             JSON 字段会写入；澄清会并入 answer.clarify，下游用「节点名.字段」引用。
           </p>
+          <p v-else-if="selectedData.flowType === 'knowledge'" class="hint">
+            result 即检索结果（向量召回命中列表）；下游用
+            <code v-pre>{{#节点名.result#}}</code>
+            引用。
+          </p>
+          <p v-else-if="selectedData.flowType === 'if_else'" class="hint">
+            连线只看 outcome（满足条件 / 不满足条件）；result 是 true/false，给下游变量引用，不决定走哪条边。
+          </p>
           <p v-else-if="selectedData.flowType === 'ontology'" class="hint">
             澄清会并入 context.clarify。
           </p>
@@ -1239,7 +1261,7 @@ const visibleInputPorts = computed(() => {
         <label>
           分支
           <select
-            :value="String(editingEdge.data?.when || 'default')"
+            :value="normalizeEdgeWhen(editingEdge.data?.when)"
             :disabled="readonly"
             @change="updateEdgeWhen(($event.target as HTMLSelectElement).value)"
           >
@@ -1250,12 +1272,6 @@ const visibleInputPorts = computed(() => {
         </label>
         <button type="button" class="danger" :disabled="readonly" @click="removeSelected">删除连线</button>
       </template>
-      <template v-else>
-        <h3>属性</h3>
-        <p class="hint">
-          单击节点配置；变量只能引用上游出参；从条件/本体等拖线会自动标分支。
-        </p>
-      </template>
     </aside>
   </div>
 </template>
@@ -1263,13 +1279,17 @@ const visibleInputPorts = computed(() => {
 <style scoped>
 .dag {
   display: grid;
-  grid-template-columns: 168px minmax(0, 1fr) minmax(280px, 340px);
+  grid-template-columns: 168px minmax(0, 1fr);
   min-height: 420px;
   height: min(70vh, 640px);
   border: 1px solid var(--line);
   border-radius: 10px;
   overflow: hidden;
   background: var(--panel);
+}
+
+.dag.inspector-open {
+  grid-template-columns: 168px minmax(0, 1fr) minmax(280px, 340px);
 }
 
 .palette,
@@ -1462,13 +1482,16 @@ const visibleInputPorts = computed(() => {
   color: var(--accent);
 }
 
-.var-label {
+.var-path {
+  grid-column: 2;
   font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
 }
 
-.var-item code {
+.var-label {
   grid-column: 2;
-  font-size: 10px;
+  font-size: 11px;
   color: var(--muted);
 }
 

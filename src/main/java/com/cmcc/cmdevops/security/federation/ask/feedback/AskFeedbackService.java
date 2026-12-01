@@ -17,6 +17,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import com.cmcc.cmdevops.security.federation.ask.knowledge.AskKnowledgeService;
 import com.cmcc.cmdevops.security.federation.ask.prompt.AskPromptService;
+import com.cmcc.cmdevops.security.federation.chatflow.LlmNodeMemoryStore;
 import com.cmcc.cmdevops.security.federation.security.GatewayRole;
 import com.cmcc.cmdevops.security.federation.security.GatewayUser;
 
@@ -44,26 +45,41 @@ public class AskFeedbackService {
     private final AskFeedbackStore store;
     private final AskKnowledgeService knowledge;
     private final AskPromptService prompts;
+    private final LlmNodeMemoryStore nodeMemory;
     private final LongSupplier clock;
 
     @Autowired
-    public AskFeedbackService(AskFeedbackStore store, AskKnowledgeService knowledge, AskPromptService prompts) {
-        this(store, knowledge, prompts, System::currentTimeMillis);
+    public AskFeedbackService(
+            AskFeedbackStore store,
+            AskKnowledgeService knowledge,
+            AskPromptService prompts,
+            LlmNodeMemoryStore nodeMemory) {
+        this(store, knowledge, prompts, nodeMemory, System::currentTimeMillis);
     }
 
     AskFeedbackService(AskFeedbackStore store, LongSupplier clock) {
-        this(store, null, null, clock);
+        this(store, null, null, null, clock);
     }
 
     AskFeedbackService(AskFeedbackStore store, AskKnowledgeService knowledge, LongSupplier clock) {
-        this(store, knowledge, null, clock);
+        this(store, knowledge, null, null, clock);
     }
 
     public AskFeedbackService(
             AskFeedbackStore store, AskKnowledgeService knowledge, AskPromptService prompts, LongSupplier clock) {
+        this(store, knowledge, prompts, null, clock);
+    }
+
+    public AskFeedbackService(
+            AskFeedbackStore store,
+            AskKnowledgeService knowledge,
+            AskPromptService prompts,
+            LlmNodeMemoryStore nodeMemory,
+            LongSupplier clock) {
         this.store = store;
         this.knowledge = knowledge;
         this.prompts = prompts;
+        this.nodeMemory = nodeMemory;
         this.clock = clock;
     }
 
@@ -145,6 +161,28 @@ public class AskFeedbackService {
             views.add(new RunView(run, store.ratingOf(run.id(), user).orElse(null)));
         }
         return views;
+    }
+
+    /**
+     * 删除当前用户的一段对话（全部问数记录及其级联评价；并清掉该会话下的大模型节点记忆）。
+     */
+    public void deleteConversation(String conversationId) {
+        if (conversationId == null || conversationId.isBlank()) {
+            throw new IllegalArgumentException("对话 id 不能为空");
+        }
+        String id = conversationId.strip();
+        String user = GatewayUser.current().name();
+        int deleted = store.deleteRunsByConversation(user, id);
+        if (deleted <= 0) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "对话不存在：" + conversationId);
+        }
+        if (nodeMemory != null) {
+            try {
+                nodeMemory.deleteByConversation(id, user);
+            } catch (RuntimeException e) {
+                log.warn("清理对话节点记忆失败 conversationId={}: {}", id, e.toString());
+            }
+        }
     }
 
     /** @param rating {@link #UP} / {@link #DOWN}，null 表示撤销 */

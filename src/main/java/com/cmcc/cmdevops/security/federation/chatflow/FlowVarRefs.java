@@ -256,15 +256,37 @@ public final class FlowVarRefs {
     }
 
     private static Object normalize(Object value) {
+        if (value instanceof Boolean bool) {
+            return bool;
+        }
         if (value instanceof Number number) {
             return number.doubleValue();
         }
         if (value instanceof String text) {
             String stripped = text.strip();
+            Boolean asYesNo = asYesNo(stripped);
+            if (asYesNo != null) {
+                return asYesNo;
+            }
             Double asNum = asDouble(stripped);
             return asNum != null ? asNum : stripped;
         }
         return value;
+    }
+
+    /** true/是/yes 与 false/否/no 归一，便于条件节点右值写「是」也能对上布尔 canAnswer。 */
+    static Boolean asYesNo(String text) {
+        if (text == null || text.isBlank()) {
+            return null;
+        }
+        String t = text.strip();
+        if ("是".equals(t) || "true".equalsIgnoreCase(t) || "yes".equalsIgnoreCase(t) || "y".equalsIgnoreCase(t)) {
+            return true;
+        }
+        if ("否".equals(t) || "false".equalsIgnoreCase(t) || "no".equalsIgnoreCase(t) || "n".equalsIgnoreCase(t)) {
+            return false;
+        }
+        return null;
     }
 
     private static Double asDouble(Object value) {

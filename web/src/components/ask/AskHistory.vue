@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted, ref, watch } from 'vue'
-import { getAskConversation, listAskConversations } from '../../api'
+import { deleteAskConversation, getAskConversation, listAskConversations } from '../../api'
 import type { AskConversationSummary, AskRunView } from '../../types'
 import { errMessage } from '../../types'
 
@@ -13,11 +13,13 @@ const props = defineProps<{
 const emit = defineEmits<{
   select: [views: AskRunView[], conversationId: string]
   create: []
+  deleted: [conversationId: string]
 }>()
 
 const items = ref<AskConversationSummary[]>([])
 const loading = ref(false)
 const opening = ref('')
+const deleting = ref('')
 const error = ref('')
 
 onMounted(load)
@@ -36,7 +38,7 @@ async function load() {
 }
 
 async function open(item: AskConversationSummary) {
-  if (opening.value || item.conversationId === props.activeId) {
+  if (opening.value || deleting.value || item.conversationId === props.activeId) {
     return
   }
   opening.value = item.conversationId
@@ -48,6 +50,29 @@ async function open(item: AskConversationSummary) {
     error.value = errMessage(e)
   } finally {
     opening.value = ''
+  }
+}
+
+async function remove(item: AskConversationSummary, event: Event) {
+  event.stopPropagation()
+  event.preventDefault()
+  if (opening.value || deleting.value) {
+    return
+  }
+  const title = item.title.trim() || '这段对话'
+  if (!confirm(`删除对话「${title.slice(0, 40)}」？删除后不可恢复。`)) {
+    return
+  }
+  deleting.value = item.conversationId
+  error.value = ''
+  try {
+    await deleteAskConversation(item.conversationId)
+    items.value = items.value.filter((row) => row.conversationId !== item.conversationId)
+    emit('deleted', item.conversationId)
+  } catch (e) {
+    error.value = errMessage(e)
+  } finally {
+    deleting.value = ''
   }
 }
 
@@ -80,13 +105,13 @@ defineExpose({ load })
     <p v-else-if="loading && !items.length" class="hint" role="status">加载中…</p>
     <p v-else-if="!items.length" class="hint empty">还没有对话</p>
     <ul v-else class="list" aria-label="对话列表">
-      <li v-for="item in items" :key="item.conversationId">
+      <li v-for="item in items" :key="item.conversationId" class="row">
         <button
           type="button"
           class="item"
           :class="{ active: item.conversationId === activeId, busy: opening === item.conversationId }"
           :aria-current="item.conversationId === activeId ? 'true' : undefined"
-          :disabled="!!opening"
+          :disabled="!!opening || !!deleting"
           @click="open(item)"
         >
           <span class="title">{{ item.title }}</span>
@@ -94,6 +119,16 @@ defineExpose({ load })
             <span v-if="STATUS_HINT[item.lastStatus]" class="state">{{ STATUS_HINT[item.lastStatus] }}</span>
             <span>{{ item.runCount }} 问 · {{ formatTime(item.updatedAt) }}</span>
           </span>
+        </button>
+        <button
+          class="tiny danger remove"
+          type="button"
+          title="删除对话"
+          :aria-label="`删除对话：${item.title}`"
+          :disabled="!!opening || !!deleting"
+          @click="remove(item, $event)"
+        >
+          {{ deleting === item.conversationId ? '…' : '删' }}
         </button>
       </li>
     </ul>
@@ -137,11 +172,19 @@ h2 {
   list-style: none;
 }
 
+.row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px;
+  align-items: stretch;
+}
+
 .item {
   display: flex;
   flex-direction: column;
   gap: 4px;
   width: 100%;
+  min-width: 0;
   padding: 8px 10px;
   border: 0;
   border-radius: 8px;
@@ -161,6 +204,18 @@ h2 {
 
 .item.busy {
   opacity: 0.6;
+}
+
+.remove {
+  align-self: center;
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+
+.row:hover .remove,
+.row:focus-within .remove,
+.item.active + .remove {
+  opacity: 1;
 }
 
 .title {
@@ -193,6 +248,10 @@ h2 {
 @media (max-width: 840px) {
   .history {
     width: 168px;
+  }
+
+  .remove {
+    opacity: 1;
   }
 }
 </style>

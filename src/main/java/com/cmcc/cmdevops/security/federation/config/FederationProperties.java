@@ -541,7 +541,7 @@ public class FederationProperties {
         private int resultPreviewRows = 50;
         /**
          * 对话记忆窗口：带入模型的最近 history 条数（user+assistant 消息合计）。
-         * 0 表示不截断。应用开始节点 config.memoryWindowTurns 可覆盖。
+         * 0 表示不截断。单节点可在 llm_chat.config.memoryWindowTurns 覆盖；开始节点不配记忆。
          */
         private int historyWindowTurns = 12;
         /**

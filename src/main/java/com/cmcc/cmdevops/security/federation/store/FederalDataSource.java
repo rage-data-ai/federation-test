@@ -200,6 +200,19 @@ public class FederalDataSource {
                   KEY idx_fed_app_release_app (app_id)
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
                 """);
+        // Dify 式：每个大模型节点在每个会话下独立记忆，不与 fed_ask_run.history（会话审计快照）混用
+        jdbc.execute("""
+                CREATE TABLE IF NOT EXISTS fed_llm_node_memory (
+                  conversation_id VARCHAR(64) NOT NULL,
+                  app_id VARCHAR(64) NOT NULL,
+                  node_id VARCHAR(128) NOT NULL,
+                  user_name VARCHAR(255) NOT NULL,
+                  messages MEDIUMTEXT NOT NULL,
+                  updated_at BIGINT NOT NULL,
+                  PRIMARY KEY (conversation_id, app_id, node_id, user_name),
+                  KEY idx_fed_llm_node_memory_user (user_name, updated_at)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+                """);
     }
 
     /** 本地账号与登录会话。会话表只存令牌的 SHA-256。 */

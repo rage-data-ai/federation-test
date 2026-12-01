@@ -91,6 +91,13 @@ public class JdbcAskFeedbackStore implements AskFeedbackStore {
                 this::mapRun, userName, conversationId);
     }
 
+    @Override
+    public int deleteRunsByConversation(String userName, String conversationId) {
+        return jdbc.update(
+                "DELETE FROM fed_ask_run WHERE user_name = ? AND conversation_id = ?",
+                userName, conversationId);
+    }
+
     private AskRun mapRun(ResultSet rs, int row) throws SQLException {
         return new AskRun(
                 rs.getString("id"),

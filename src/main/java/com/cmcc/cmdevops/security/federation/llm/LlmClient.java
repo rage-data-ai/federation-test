@@ -205,7 +205,8 @@ public class LlmClient {
                     .build();
             case "anthropic" -> AnthropicChatModel.builder()
                     .httpClientBuilder(AnthropicResponseGuard.httpClientBuilder())
-                    .baseUrl(config.getBaseUrl())
+                    // langchain4j 默认基址是 …/v1/，再拼 messages；不带 /v1 会打到 …/messages 导致网关 404
+                    .baseUrl(anthropicBaseUrl(config.getBaseUrl()))
                     .apiKey(config.getApiKey())
                     .modelName(config.getModel())
                     .temperature(config.getTemperature())
@@ -215,6 +216,24 @@ public class LlmClient {
                     .build();
             default -> throw new IllegalStateException("不支持的大模型协议: " + config.getProtocol() + "，可选 openai、anthropic");
         };
+    }
+
+    /**
+     * 归一成 langchain4j Anthropic 客户端期望的基址：以 {@code /v1/} 结尾。
+     * 用户常填 {@code …/anthropic} 或官方 {@code https://api.anthropic.com}。
+     */
+    static String anthropicBaseUrl(String baseUrl) {
+        if (baseUrl == null || baseUrl.isBlank()) {
+            return "https://api.anthropic.com/v1/";
+        }
+        String url = baseUrl.strip();
+        while (url.endsWith("/")) {
+            url = url.substring(0, url.length() - 1);
+        }
+        if (url.endsWith("/v1")) {
+            return url + "/";
+        }
+        return url + "/v1/";
     }
 
     public record Settings(String protocol, String baseUrl, String apiKey, String model) {

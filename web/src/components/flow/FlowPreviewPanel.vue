@@ -4,6 +4,7 @@ import { askPreviewStream } from '../../api'
 import type { FlowGraph } from '../../types'
 import { errMessage } from '../../types'
 import type { NodeRunStatus } from '../../flow/graphAdapter'
+import { edgeWhenLabel, normalizeEdgeWhen } from '../../flow/nodeCatalog'
 
 const props = defineProps<{
   appId: string
@@ -160,19 +161,19 @@ async function send() {
               inspectNodeId.value = id
             }
             if (lastFinish) {
-              const when = lastFinish.outcome || 'default'
+              const when = normalizeEdgeWhen(lastFinish.outcome)
               const match = (props.graph.edges || []).find(
                 (edge) =>
                   edge.from === lastFinish!.nodeId &&
                   edge.to === id &&
-                  String(edge.when || 'default') === when
+                  normalizeEdgeWhen(edge.when) === when
               )
               const fallback = (props.graph.edges || []).find(
                 (edge) => edge.from === lastFinish!.nodeId && edge.to === id
               )
               const edge = match || fallback
               if (edge) {
-                const key = edgeKey(edge.from, edge.to, String(edge.when || 'default'))
+                const key = edgeKey(edge.from, edge.to, normalizeEdgeWhen(edge.when))
                 if (!activeEdges.value.includes(key)) {
                   setActiveEdges([...activeEdges.value, key])
                 }
@@ -302,7 +303,9 @@ defineExpose({ inspect, resetStatuses, stop })
         <span class="run-title">{{ run.title || run.nodeId }}</span>
         <span class="run-meta">
           {{ run.status }}
-          <template v-if="run.outcome"> · {{ run.outcome }}</template>
+          <template v-if="run.outcome">
+            · {{ edgeWhenLabel(run.outcome) || normalizeEdgeWhen(run.outcome) }}
+          </template>
           <template v-if="run.durationMs != null"> · {{ run.durationMs }}ms</template>
         </span>
       </button>
@@ -326,7 +329,7 @@ defineExpose({ inspect, resetStatuses, stop })
         v-model="question"
         rows="3"
         :disabled="busy"
-        placeholder="预览问题，例如：最近一天高危告警有多少？"
+        placeholder="预览问题，例如：哪些已启用日志对象还没有解析规则？"
         aria-label="预览问题"
         @keydown.enter.exact.prevent="send"
       />

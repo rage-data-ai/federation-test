@@ -213,6 +213,26 @@ class AskFeedbackControllerWebTest {
     }
 
     @Test
+    void deleteConversationRemovesOwnOnly() throws Exception {
+        store.saveRun(new AskRun("run-2", "conv-1", "alice", null, "只看生产", List.of(), AskRun.ANSWERED,
+                "ok", null, Map.of(), null, 1_700_000_000_100L, 80));
+        store.saveRun(new AskRun("run-bob", "conv-bob", "bob", null, "bob 的问题", List.of(), AskRun.ANSWERED,
+                "x", null, Map.of(), null, 1_700_000_000_200L, 10));
+
+        mockMvc.perform(delete("/api/v1/ask/conversations/conv-1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true));
+
+        mockMvc.perform(get("/api/v1/ask/conversations"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(0));
+        mockMvc.perform(get("/api/v1/ask/conversations/conv-1"))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(delete("/api/v1/ask/conversations/conv-bob"))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
     void needsQueryRole() throws Exception {
         GatewayUser.set(new GatewayUser("ops", Set.of(GatewayRole.ADMIN)));
 

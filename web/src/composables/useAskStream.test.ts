@@ -13,8 +13,9 @@ import {
 vi.mock('../api', () => ({ askStream: vi.fn() }))
 
 describe('SAMPLES', () => {
-  it('exposes three Chinese sample questions', () => {
-    expect(SAMPLES).toHaveLength(3)
+  it('exposes Chinese sample questions about parse rules', () => {
+    expect(SAMPLES.length).toBeGreaterThanOrEqual(3)
+    expect(SAMPLES.some((item) => item.includes('解析规则'))).toBe(true)
     for (const sample of SAMPLES) {
       expect(typeof sample).toBe('string')
       expect(sample.length).toBeGreaterThan(0)
