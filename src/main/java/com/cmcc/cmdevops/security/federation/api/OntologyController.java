@@ -25,9 +25,13 @@ import com.cmcc.cmdevops.security.federation.ontology.OntologyModel.Concept;
 import com.cmcc.cmdevops.security.federation.ontology.OntologyModel.DefinedConcept;
 import com.cmcc.cmdevops.security.federation.ontology.OntologyModel.Relation;
 import com.cmcc.cmdevops.security.federation.ontology.OntologyModel.Snapshot;
+import com.cmcc.cmdevops.security.federation.ontology.OntologyDiffService;
+import com.cmcc.cmdevops.security.federation.ontology.OntologyDiffService.DiffReport;
 import com.cmcc.cmdevops.security.federation.ontology.OntologyDraftService;
 import com.cmcc.cmdevops.security.federation.ontology.OntologyDraftService.DraftRequest;
 import com.cmcc.cmdevops.security.federation.ontology.OntologyDraftService.DraftResult;
+import com.cmcc.cmdevops.security.federation.ontology.OntologyHealthService;
+import com.cmcc.cmdevops.security.federation.ontology.OntologyHealthService.HealthReport;
 import com.cmcc.cmdevops.security.federation.ontology.OntologyRepository;
 import com.cmcc.cmdevops.security.federation.ontology.OntologyStore;
 import com.cmcc.cmdevops.security.federation.ontology.OntologyVersionService;
@@ -47,18 +51,29 @@ public class OntologyController {
     private final OntologyDraftService draftService;
     private final OntologyStore store;
     private final OntologyVersionService versions;
+    private final OntologyHealthService health;
+    private final OntologyDiffService diff;
 
     public OntologyController(OntologyRepository repository, OntologyDraftService draftService,
-            OntologyStore store, OntologyVersionService versions) {
+            OntologyStore store, OntologyVersionService versions, OntologyHealthService health,
+            OntologyDiffService diff) {
         this.repository = repository;
         this.draftService = draftService;
         this.store = store;
         this.versions = versions;
+        this.health = health;
+        this.diff = diff;
     }
 
     @GetMapping
     public Snapshot snapshot() {
         return repository.snapshot();
+    }
+
+    /** 本体健康报告：映射缺口、未审定口径、孤儿实体等（对齐商业平台 Validate）。 */
+    @GetMapping("/health")
+    public HealthReport health() {
+        return health.assess();
     }
 
     @GetMapping("/turtle")
@@ -151,6 +166,12 @@ public class OntologyController {
     public Snapshot restoreVersion(@PathVariable("id") String id) {
         versions.restore(id);
         return repository.snapshot();
+    }
+
+    /** 指定版本相对当前工作本体的实体级 diff（base=版本，head=当前）。 */
+    @GetMapping("/versions/{id}/diff")
+    public DiffReport versionDiff(@PathVariable("id") String id) {
+        return diff.diffVersionToCurrent(id);
     }
 
     @RequireRole(GatewayRole.ADMIN)

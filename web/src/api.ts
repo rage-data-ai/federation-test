@@ -328,6 +328,44 @@ export function restoreOntologyVersion(id: string) {
   })
 }
 
+export type OntologyHealthIssue = {
+  severity: 'error' | 'warn' | 'info' | string
+  code: string
+  kind: string
+  entity: string
+  message: string
+  hint?: string
+}
+
+export type OntologyHealthReport = {
+  score: number
+  summary: Record<string, number | string>
+  issues: OntologyHealthIssue[]
+  unmappedTablesSample?: string[]
+}
+
+export function getOntologyHealth() {
+  return request<OntologyHealthReport>('/api/v1/ontology/health')
+}
+
+export type OntologyDiffChange = {
+  op: 'added' | 'removed' | 'changed' | string
+  kind: string
+  name: string
+  fields?: string[]
+}
+
+export type OntologyDiffReport = {
+  base: string
+  head: string
+  counts: Record<string, number>
+  changes: OntologyDiffChange[]
+}
+
+export function getOntologyVersionDiff(id: string) {
+  return request<OntologyDiffReport>(`/api/v1/ontology/versions/${encodeURIComponent(id)}/diff`)
+}
+
 export type { DraftResult }
 
 export type SseHandler = (name: string, data: unknown) => void

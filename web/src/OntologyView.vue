@@ -3,13 +3,17 @@ import { computed, inject, onActivated, ref, watch, type Ref } from 'vue'
 import {
   createOntologyVersion,
   getOntology,
+  getOntologyHealth,
   getOntologyTurtle,
+  getOntologyVersionDiff,
   listCatalogs,
   listMetadata,
   listOntologyVersions,
   llmConfig,
   renameSubject,
   restoreOntologyVersion,
+  type OntologyDiffReport,
+  type OntologyHealthReport,
   type OntologyVersionInfo
 } from './api'
 import OntologyGraph from './OntologyGraph.vue'
@@ -100,11 +104,17 @@ const versionsOpen = ref(false)
 const versions = ref<OntologyVersionInfo[]>([])
 const versionsBusy = ref(false)
 const versionsNote = ref('')
+const versionDiff = ref<OntologyDiffReport | null>(null)
+const healthOpen = ref(false)
+const health = ref<OntologyHealthReport | null>(null)
+const healthBusy = ref(false)
+const healthNote = ref('')
 const openNodes = ref(new Set<string>())
 
 const deleteDialog = ref<HTMLElement | null>(null)
 const renameDialog = ref<HTMLElement | null>(null)
 const versionsDialog = ref<HTMLElement | null>(null)
+const healthDialog = ref<HTMLElement | null>(null)
 const turtleDialog = ref<HTMLElement | null>(null)
 
 const columnsByTable = computed(() => {
@@ -155,6 +165,10 @@ useFocusTrap(renameOpen, renameDialog, () => {
 })
 useFocusTrap(versionsOpen, versionsDialog, () => {
   versionsOpen.value = false
+  versionDiff.value = null
+})
+useFocusTrap(healthOpen, healthDialog, () => {
+  healthOpen.value = false
 })
 useFocusTrap(turtleOpen, turtleDialog, () => {
   turtle.value = ''
@@ -546,7 +560,22 @@ async function showTurtle() {
 async function openVersions() {
   versionsOpen.value = true
   versionsNote.value = ''
+  versionDiff.value = null
   await refreshVersions()
+}
+
+async function openHealth() {
+  healthOpen.value = true
+  healthNote.value = ''
+  healthBusy.value = true
+  try {
+    health.value = await getOntologyHealth()
+  } catch (e) {
+    health.value = null
+    healthNote.value = errMessage(e)
+  } finally {
+    healthBusy.value = false
+  }
 }
 
 async function refreshVersions() {
@@ -555,6 +584,20 @@ async function refreshVersions() {
     versions.value = await listOntologyVersions()
   } catch (e) {
     error.value = errMessage(e)
+  } finally {
+    versionsBusy.value = false
+  }
+}
+
+async function showVersionDiff(id: string) {
+  versionsBusy.value = true
+  versionsNote.value = ''
+  try {
+    versionDiff.value = await getOntologyVersionDiff(id)
+    versionsNote.value = `对比 ${id} → 当前`
+  } catch (e) {
+    versionDiff.value = null
+    versionsNote.value = errMessage(e)
   } finally {
     versionsBusy.value = false
   }
@@ -617,6 +660,7 @@ function ensureConditions() {
           <template v-if="subjects.length">{{ subject || UNASSIGNED }}：</template>
           概念 {{ snapshot.concepts.length }}，属性 {{ snapshot.attributes.length }}，码值 {{ snapshot.codes.length }}，关系 {{ snapshot.relations.length }}
         </span>
+        <button type="button" @click="openHealth">健康检查</button>
         <button type="button" @click="openVersions">版本</button>
         <button type="button" @click="showTurtle">导出 Turtle</button>
         <button v-if="llm && (!llm.configured || !llm.apiKeySet)" type="button" @click="openLlmSettings">配置大模型</button>
@@ -870,7 +914,60 @@ function ensureConditions() {
       @run="runDraft"
     />
 
-    <div v-if="versionsOpen" class="mask" @click.self="versionsOpen = false">
+    <div v-if="healthOpen" class="mask" @click.self="healthOpen = false">
+      <div
+        ref="healthDialog"
+        class="dialog preview health-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="health-title"
+      >
+        <h3 id="health-title">本体健康检查</h3>
+        <p class="hint">对照元数据检查映射缺口、未审定口径与孤儿实体，便于问数前收口。</p>
+        <p v-if="healthNote" class="head-note">{{ healthNote }}</p>
+        <div class="actions" style="margin-bottom: 10px">
+          <button type="button" :disabled="healthBusy" @click="openHealth">重新检查</button>
+          <button class="primary" type="button" @click="healthOpen = false">关闭</button>
+        </div>
+        <template v-if="health">
+          <p class="health-score">
+            得分 <strong>{{ health.score }}</strong>
+            · 错误 {{ health.summary.errors ?? 0 }}
+            · 警告 {{ health.summary.warnings ?? 0 }}
+            · 提示 {{ health.summary.infos ?? 0 }}
+          </p>
+          <ul class="health-list">
+            <li v-if="!health.issues.length" class="hint">未发现问题</li>
+            <li
+              v-for="(item, index) in health.issues"
+              :key="`${item.code}-${item.entity}-${index}`"
+              class="health-row"
+              :data-severity="item.severity"
+            >
+              <span class="sev">{{ item.severity }}</span>
+              <div>
+                <strong>{{ item.kind }}/{{ item.entity }}</strong>
+                <span>{{ item.message }}</span>
+                <span v-if="item.hint" class="hint">{{ item.hint }}</span>
+              </div>
+            </li>
+          </ul>
+          <p v-if="health.unmappedTablesSample?.length" class="hint">
+            未映射表示例：{{ health.unmappedTablesSample.slice(0, 8).join('、') }}
+            <template v-if="health.unmappedTablesSample.length > 8">…</template>
+          </p>
+        </template>
+      </div>
+    </div>
+
+    <div
+      v-if="versionsOpen"
+      class="mask"
+      @click.self="
+        versionsOpen = false
+        versionDiff = null
+      "
+    >
       <div
         ref="versionsDialog"
         class="dialog preview"
@@ -879,12 +976,19 @@ function ensureConditions() {
         aria-labelledby="versions-title"
       >
         <h3 id="versions-title">本体版本</h3>
-        <p class="hint">起草前会自动打 checkpoint；也可手动快照或回滚。</p>
+        <p class="hint">起草前会自动打 checkpoint；也可手动快照、对比变更或回滚。</p>
         <p v-if="versionsNote" class="head-note">{{ versionsNote }}</p>
         <div class="actions" style="margin-bottom: 10px">
           <button type="button" :disabled="versionsBusy" @click="snapshotVersion">保存快照</button>
           <button type="button" :disabled="versionsBusy" @click="refreshVersions">刷新</button>
-          <button class="primary" type="button" @click="versionsOpen = false">关闭</button>
+          <button
+            class="primary"
+            type="button"
+            @click="
+              versionsOpen = false
+              versionDiff = null
+            "
+          >关闭</button>
         </div>
         <ul class="version-list">
           <li v-if="!versions.length" class="hint">暂无版本</li>
@@ -895,9 +999,35 @@ function ensureConditions() {
                 {{ item.note || '' }} · 概念 {{ item.concepts ?? 0 }} / 属性 {{ item.attributes ?? 0 }} / 派生 {{ item.definedConcepts ?? 0 }}
               </span>
             </div>
-            <button type="button" :disabled="versionsBusy" @click="restoreVersion(item.id)">回滚</button>
+            <div class="version-actions">
+              <button type="button" :disabled="versionsBusy" @click="showVersionDiff(item.id)">对比</button>
+              <button type="button" :disabled="versionsBusy" @click="restoreVersion(item.id)">回滚</button>
+            </div>
           </li>
         </ul>
+        <div v-if="versionDiff" class="diff-panel">
+          <p class="hint">
+            {{ versionDiff.base }} → {{ versionDiff.head }}：
+            新增 {{ versionDiff.counts.added ?? 0 }} /
+            删除 {{ versionDiff.counts.removed ?? 0 }} /
+            变更 {{ versionDiff.counts.changed ?? 0 }}
+          </p>
+          <ul class="health-list">
+            <li v-if="!versionDiff.changes.length" class="hint">无差异</li>
+            <li
+              v-for="(change, index) in versionDiff.changes"
+              :key="`${change.op}-${change.kind}-${change.name}-${index}`"
+              class="health-row"
+              :data-op="change.op"
+            >
+              <span class="sev">{{ change.op }}</span>
+              <div>
+                <strong>{{ change.kind }}/{{ change.name }}</strong>
+                <span v-for="(field, fi) in change.fields || []" :key="fi" class="hint">{{ field }}</span>
+              </div>
+            </li>
+          </ul>
+        </div>
       </div>
     </div>
 
@@ -937,6 +1067,74 @@ function ensureConditions() {
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+.version-actions {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.health-dialog {
+  max-width: 720px;
+}
+
+.health-score {
+  margin: 0 0 10px;
+}
+
+.health-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 45vh;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.health-row {
+  display: grid;
+  grid-template-columns: 64px 1fr;
+  gap: 8px;
+  align-items: start;
+  padding: 8px 10px;
+  border: 1px solid var(--line, #ddd);
+  border-radius: 6px;
+}
+
+.health-row .sev {
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+
+.health-row[data-severity='error'] .sev,
+.health-row[data-op='removed'] .sev {
+  color: #b42318;
+}
+
+.health-row[data-severity='warn'] .sev,
+.health-row[data-op='changed'] .sev {
+  color: #b54708;
+}
+
+.health-row[data-severity='info'] .sev,
+.health-row[data-op='added'] .sev {
+  color: #175cd3;
+}
+
+.health-row div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.diff-panel {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line, #ddd);
 }
 
 .version-row {

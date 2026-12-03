@@ -14,6 +14,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
 
@@ -30,10 +31,14 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
 import com.cmcc.cmdevops.security.federation.config.WebMvcSecurityConfiguration;
+import com.cmcc.cmdevops.security.federation.ontology.OntologyDiffService;
+import com.cmcc.cmdevops.security.federation.ontology.OntologyDiffService.DiffReport;
 import com.cmcc.cmdevops.security.federation.ontology.OntologyDraftService;
 import com.cmcc.cmdevops.security.federation.ontology.OntologyDraftService.DraftPhase;
 import com.cmcc.cmdevops.security.federation.ontology.OntologyDraftService.DraftRequest;
 import com.cmcc.cmdevops.security.federation.ontology.OntologyDraftService.DraftResult;
+import com.cmcc.cmdevops.security.federation.ontology.OntologyHealthService;
+import com.cmcc.cmdevops.security.federation.ontology.OntologyHealthService.HealthReport;
 import com.cmcc.cmdevops.security.federation.ontology.OntologyModel.Attribute;
 import com.cmcc.cmdevops.security.federation.ontology.OntologyModel.Code;
 import com.cmcc.cmdevops.security.federation.ontology.OntologyModel.Concept;
@@ -67,6 +72,12 @@ class OntologyControllerWebTest {
     @MockitoBean
     private OntologyVersionService versions;
 
+    @MockitoBean
+    private OntologyHealthService health;
+
+    @MockitoBean
+    private OntologyDiffService diff;
+
     private final Snapshot empty = new Snapshot(List.of(), List.of(), List.of(), List.of(), List.of());
 
     @BeforeEach
@@ -74,6 +85,8 @@ class OntologyControllerWebTest {
         GatewayUser.set(new GatewayUser("admin", Set.of(GatewayRole.ADMIN, GatewayRole.QUERY)));
         when(repository.snapshot()).thenReturn(empty);
         when(repository.turtle()).thenReturn("@prefix : <http://example/> .");
+        when(health.assess()).thenReturn(new HealthReport(100, Map.of("errors", 0), List.of(), List.of()));
+        when(diff.diffVersionToCurrent(any())).thenReturn(new DiffReport("v1", "current", Map.of("added", 0), List.of()));
     }
 
     @AfterEach
@@ -91,6 +104,17 @@ class OntologyControllerWebTest {
                 .andExpect(status().isOk())
                 .andExpect(content().contentTypeCompatibleWith(new MediaType("text", "turtle")))
                 .andExpect(content().string("@prefix : <http://example/> ."));
+    }
+
+    @Test
+    void healthAndVersionDiff() throws Exception {
+        mockMvc.perform(get("/api/v1/ontology/health"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.score").value(100));
+
+        mockMvc.perform(get("/api/v1/ontology/versions/v1/diff"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.head").value("current"));
     }
 
     @Test
