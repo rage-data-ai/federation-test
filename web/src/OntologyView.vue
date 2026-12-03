@@ -164,8 +164,7 @@ useFocusTrap(renameOpen, renameDialog, () => {
   renaming.value = null
 })
 useFocusTrap(versionsOpen, versionsDialog, () => {
-  versionsOpen.value = false
-  versionDiff.value = null
+  closeVersions()
 })
 useFocusTrap(healthOpen, healthDialog, () => {
   healthOpen.value = false
@@ -564,6 +563,11 @@ async function openVersions() {
   await refreshVersions()
 }
 
+function closeVersions() {
+  versionsOpen.value = false
+  versionDiff.value = null
+}
+
 async function openHealth() {
   healthOpen.value = true
   healthNote.value = ''
@@ -960,14 +964,7 @@ function ensureConditions() {
       </div>
     </div>
 
-    <div
-      v-if="versionsOpen"
-      class="mask"
-      @click.self="
-        versionsOpen = false
-        versionDiff = null
-      "
-    >
+    <div v-if="versionsOpen" class="mask" @click.self="closeVersions">
       <div
         ref="versionsDialog"
         class="dialog preview"
@@ -981,14 +978,7 @@ function ensureConditions() {
         <div class="actions" style="margin-bottom: 10px">
           <button type="button" :disabled="versionsBusy" @click="snapshotVersion">保存快照</button>
           <button type="button" :disabled="versionsBusy" @click="refreshVersions">刷新</button>
-          <button
-            class="primary"
-            type="button"
-            @click="
-              versionsOpen = false
-              versionDiff = null
-            "
-          >关闭</button>
+          <button class="primary" type="button" @click="closeVersions">关闭</button>
         </div>
         <ul class="version-list">
           <li v-if="!versions.length" class="hint">暂无版本</li>

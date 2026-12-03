@@ -88,6 +88,7 @@ class AskServiceTest {
 
     @AfterEach
     void tearDown() {
+        GatewayUser.clear();
         store.close();
     }
 
@@ -262,21 +263,29 @@ class AskServiceTest {
                 "SELECT count(*) FROM ck81.pangu.alert WHERE level >= 3",
                 List.of(Map.of("item", "高危", "source", "ontology")),
                 Map.of());
+        // 判定 → 知识作答(sql)：需第二轮 LLM；缺上下文时 FlowRunner 会 ensureInsightContext
+        String sql = "SELECT count(*) AS cnt FROM ck81.pangu.alert "
+                + "WHERE \"occurTime\" >= current_timestamp - INTERVAL '1' DAY AND level >= 3";
         ScriptedModel model = new ScriptedModel()
-                .text("{\"canAnswer\":true,\"answer\":\"根据知识，共 12 条\",\"sql\":\"SELECT count(*) FROM ck81.pangu.alert WHERE level >= 3\",\"knowledgeId\":"
-                        + item.id() + "}");
+                .text("{\"canAnswer\":true,\"reason\":\"命中\",\"knowledgeId\":" + item.id() + ",\"confidence\":0.95}")
+                .tool("runSql", Map.of("sql", sql, "purpose", "main"))
+                .text("""
+                        {"status":"answered","answer":"共 12 条","sql":"%s",
+                         "caliber":[{"item":"高危告警","source":"knowledge","detail":"level >= 3"}]}
+                        """.formatted(sql.replace("\"", "\\\"")));
 
-        runAsk(service(model, rows(), knowledge), new AskRequest("最近一天高危告警有多少？", List.of()));
+        QueryResponse countRows = new QueryResponse(
+                true, "TRINO", null, List.of(), null,
+                List.of(new QueryResponse.ColumnMeta("cnt", "bigint")),
+                List.of(List.of(12L)), 1, 3, false, null);
+        runAsk(service(model, countRows, knowledge), new AskRequest("最近一天高危告警有多少？", List.of()));
 
         assertTrue(events.contains("knowledge"));
         assertTrue(events.contains("answer"));
-        assertFalse(events.contains("ontology"));
-        assertTrue(executed.isEmpty());
+        assertEquals(List.of(sql), executed);
         Map<?, ?> answer = (Map<?, ?>) payloads.get(events.lastIndexOf("answer"));
-        assertEquals("根据知识，共 12 条", answer.get("answer"));
-        assertEquals(item.id(), ((Number) answer.get("knowledgeId")).longValue());
+        assertEquals("共 12 条", answer.get("answer"));
         assertEquals(AskRun.ANSWERED, recordedRun().status());
-        GatewayUser.clear();
     }
 
     @Test
