@@ -135,11 +135,14 @@ export function vueFlowToGraph(
         }
       }
     }),
-    edges: edges.map((edge) => ({
-      from: edge.source,
-      to: edge.target,
-      when: normalizeEdgeWhen(edge.data?.when || edge.label || 'default')
-    }))
+    edges: edges.map((edge) => {
+      const raw = edge.data?.when ?? edge.label ?? 'default'
+      return {
+        from: edge.source,
+        to: edge.target,
+        when: normalizeEdgeWhen(typeof raw === 'string' ? raw : 'default')
+      }
+    })
   }
   assertAcyclic(graph)
   const normalized = stripEndNodes(graph)

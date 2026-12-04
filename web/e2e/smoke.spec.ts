@@ -680,15 +680,14 @@ test.describe('console smoke', () => {
     await page.goto('/')
     await page.getByRole('button', { name: '智能问数' }).click()
     const history = page.getByRole('complementary', { name: '对话历史' })
+    // 列表项 accessible name 以标题开头；删除钮是「删除对话：…」，用 ^ 避免 strict 双匹配
+    const conversation = history.getByRole('button', { name: /^最近一天高危告警最多的资产/ })
     await expect(history).toBeVisible()
-    await expect(history.getByRole('button', { name: /最近一天高危告警最多的资产/ })).toBeVisible()
-    await history.getByRole('button', { name: /最近一天高危告警最多的资产/ }).click()
+    await expect(conversation).toBeVisible()
+    await conversation.click()
     await expect(page.getByRole('article', { name: '回合 1' })).toContainText('web-01 最多，5 条')
     await expect(page.getByRole('article', { name: '回合 2' })).toContainText('生产环境 3 条')
-    await expect(history.getByRole('button', { name: /最近一天高危告警最多的资产/ })).toHaveAttribute(
-      'aria-current',
-      'true'
-    )
+    await expect(conversation).toHaveAttribute('aria-current', 'true')
   })
 
   test('desktop shell visual baseline', async ({ page }) => {
