@@ -32,6 +32,13 @@ import com.cmcc.cmdevops.security.federation.ontology.OntologyDraftService.Draft
 import com.cmcc.cmdevops.security.federation.ontology.OntologyDraftService.DraftResult;
 import com.cmcc.cmdevops.security.federation.ontology.OntologyHealthService;
 import com.cmcc.cmdevops.security.federation.ontology.OntologyHealthService.HealthReport;
+import com.cmcc.cmdevops.security.federation.ontology.OntologyNlQueryService;
+import com.cmcc.cmdevops.security.federation.ontology.OntologyNlQueryService.NlQueryResult;
+import com.cmcc.cmdevops.security.federation.ontology.OntologyQueryBuilderService;
+import com.cmcc.cmdevops.security.federation.ontology.OntologyQueryBuilderService.BuilderRequest;
+import com.cmcc.cmdevops.security.federation.ontology.OntologyQueryBuilderService.BuilderResult;
+import com.cmcc.cmdevops.security.federation.ontology.OntologyQueryService;
+import com.cmcc.cmdevops.security.federation.ontology.OntologyQueryService.SparqlResult;
 import com.cmcc.cmdevops.security.federation.ontology.OntologyRepository;
 import com.cmcc.cmdevops.security.federation.ontology.OntologyStore;
 import com.cmcc.cmdevops.security.federation.ontology.OntologyVersionService;
@@ -53,21 +60,65 @@ public class OntologyController {
     private final OntologyVersionService versions;
     private final OntologyHealthService health;
     private final OntologyDiffService diff;
+    private final OntologyQueryService queryService;
+    private final OntologyQueryBuilderService queryBuilderService;
+    private final OntologyNlQueryService nlQueryService;
 
     public OntologyController(OntologyRepository repository, OntologyDraftService draftService,
             OntologyStore store, OntologyVersionService versions, OntologyHealthService health,
-            OntologyDiffService diff) {
+            OntologyDiffService diff, OntologyQueryService queryService,
+            OntologyQueryBuilderService queryBuilderService, OntologyNlQueryService nlQueryService) {
         this.repository = repository;
         this.draftService = draftService;
         this.store = store;
         this.versions = versions;
         this.health = health;
         this.diff = diff;
+        this.queryService = queryService;
+        this.queryBuilderService = queryBuilderService;
+        this.nlQueryService = nlQueryService;
     }
 
     @GetMapping
     public Snapshot snapshot() {
         return repository.snapshot();
+    }
+
+    /**
+     * 用 SPARQL SELECT 查 OWL 本体仓库（TBox）。仅 SELECT；默认带推理图。
+     * 请求体：{"query":"SELECT ...","withInference":true}
+     */
+    @PostMapping("/sparql")
+    public SparqlResult sparql(@RequestBody Map<String, Object> body) {
+        Object raw = body.get("query");
+        if (!(raw instanceof String query) || query.isBlank()) {
+            throw new IllegalArgumentException("query 不能为空");
+        }
+        boolean withInference = body.get("withInference") instanceof Boolean b ? b : true;
+        return queryService.select(query, withInference);
+    }
+
+    /**
+     * 路径 P2：Query Builder。点选种子类（及可选关系/属性）→ 系统拼 SPARQL → 执行。
+     * 默认 neighborhood=true 查类邻域；withInference 默认 true。
+     */
+    @PostMapping("/query-builder")
+    public BuilderResult queryBuilder(@RequestBody BuilderRequest body) {
+        return queryBuilderService.buildAndRun(body);
+    }
+
+    /**
+     * 路径 P3：自然语言 → 概念对齐 → SPARQL → 执行（Voicebox 式）。
+     * 请求体：{"question":"...","withInference":true}
+     */
+    @PostMapping("/nl-query")
+    public NlQueryResult nlQuery(@RequestBody Map<String, Object> body) {
+        Object raw = body.get("question");
+        if (!(raw instanceof String question) || question.isBlank()) {
+            throw new IllegalArgumentException("question 不能为空");
+        }
+        Boolean withInference = body.get("withInference") instanceof Boolean b ? b : null;
+        return nlQueryService.ask(question, withInference);
     }
 
     /** 本体健康报告：映射缺口、未审定口径、孤儿实体等（对齐商业平台 Validate）。 */

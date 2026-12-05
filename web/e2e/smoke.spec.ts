@@ -102,8 +102,9 @@ test.describe('console smoke', () => {
     await skip.focus()
     await expect(skip).toBeFocused()
 
-    await page.getByRole('button', { name: '本体' }).click()
-    await page.getByRole('button', { name: '全貌' }).click()
+    const rail = page.getByRole('navigation', { name: '模块' })
+    await rail.getByRole('button', { name: '本体', exact: true }).click()
+    await rail.getByRole('button', { name: '全貌', exact: true }).click()
     await expect(page.locator('#onto-title')).toHaveText('本体全貌')
 
     await page.getByRole('button', { name: '智能问数' }).click()
@@ -126,10 +127,11 @@ test.describe('console smoke', () => {
 
   test('ontology class submenu opens list view', async ({ page }) => {
     await page.goto('/')
-    await page.getByRole('button', { name: '本体' }).click()
-    await page.getByRole('button', { name: '类' }).click()
+    const rail = page.getByRole('navigation', { name: '模块' })
+    await rail.getByRole('button', { name: '本体', exact: true }).click()
+    await rail.getByRole('button', { name: '类', exact: true }).click()
     await expect(page.locator('#onto-title')).toHaveText('类')
-    await page.getByRole('button', { name: '公理' }).click()
+    await rail.getByRole('button', { name: '公理', exact: true }).click()
     await expect(page.locator('#onto-title')).toHaveText('公理')
   })
 
@@ -156,7 +158,10 @@ test.describe('console smoke', () => {
       await page.goto('/')
       await page.getByRole('button', { name: mod.button }).click()
       if (mod.button === '本体') {
-        await page.getByRole('button', { name: '全貌' }).click()
+        await page
+          .getByRole('navigation', { name: '模块' })
+          .getByRole('button', { name: '全貌', exact: true })
+          .click()
       }
       await expect(page.locator(mod.title)).toBeVisible()
       const results = await new AxeBuilder({ page })
