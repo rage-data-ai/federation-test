@@ -1,200 +1,269 @@
-# 本体以外：删除 / 重构规划
+# 本体以外：删除 / 重构规划（AgentScope 编排版）
 
-状态：规划稿（2026-12-05 Asia/Shanghai）  
-前提：`docs/stardog-aligned-feature-list.md` 已定本体构造→三条 SPARQL 路径→问数扩邻域。  
-本规划只谈**本体包以外**怎么拆、删、重建；**不在本轮执行删除**，确认后按阶段开 PR。
+状态：规划稿 v2（2026-12-05 Asia/Shanghai）  
+前提：
+
+- 本体核已定：`docs/stardog-aligned-feature-list.md`（类/属性/关系/公理、P1/P2/P3 SPARQL、向量默认必存）
+- **编排选型：阿里 AgentScope Java 2.x**（含 DashScope 模型）；**不上 Tinyflow**；自研 ChatFlow / LangChain4j `AiServices` 问数主路径退役
+
+本规划只谈本体包以外怎么拆、删、重建；**确认后按阶段开 PR 执行**。
 
 ---
 
 ## 1. 一句话结论
 
-**本体留下当产品核；其余不要「原地打补丁」，按「平台薄层 + 问数新编排」重做。**  
-不能把数据源 / SQL 执行 / 鉴权也整库删掉——没有它们，本体对齐后的联邦 SQL 问数无法落地。
+**本体是产品核；问数编排改由 AgentScope 承担；平台薄层（鉴权 / 数据源 / SQL）瘦身保留。**  
+AgentScope 负责智能体编排（工具循环、多步流水线、会话）；不另引 Tinyflow 可视化引擎，避免双编排器。
 
 | 层级 | 范围 | 策略 |
 | --- | --- | --- |
-| L0 本体核 | `ontology/**`、本体控制台、P1/P2/P3 SPARQL | **保留**（已在重建） |
-| L1 平台薄层 | 鉴权、数据源、元数据、Query 执行、LLM、联邦配置库 | **瘦身保留骨架，接口重划** |
-| L2 旧产品面 | 旧 AskService 巨石、ChatFlow/Apps、知识库/反馈/提示词拼盘、表起草入口 | **删除后按新契约重建** |
-| L3 可选/死码 | Spark 501、Demo 弱令牌、旧五段本体树文案、Deprecated Draft 主入口 | **直接删** |
+| L0 本体核 | `ontology/**`、本体控制台、P1/P2/P3、术语向量必存 | **保留** |
+| L1 平台薄层 | 鉴权、数据源、元数据、Query/Trino、联邦库、配置 | **瘦身保留** |
+| L2 旧编排面 | LangChain4j `AiServices` / `@Tool` 问数、`AskService` 巨石、ChatFlow/Apps | **删除 → AgentScope 重建** |
+| L2b 附属产品 | 知识库 / 反馈 / 提示词 UI | 一期冻结或旁路；二期挂 AgentScope 工具 |
+| L3 死码 | 表起草主入口、Spark 501、旧五段树文案 | **直接删** |
 
 ---
 
-## 2. 现状盘点（本体以外）
+## 2. 为什么用 AgentScope（而不是 Tinyflow / 续用 LangChain4j）
 
-| 模块 | 体量（约） | 作用 | 与本体耦合 | 规划标签 |
-| --- | --- | --- | --- | --- |
-| `security` + `account` | ~29 Java | 登录/角色/ACL/配额 | 无 | L1 瘦身保留 |
-| `catalog` + Datasource UI | ~10 Java + 大 UI | 数据源注册、Trino catalog | 无（起草消费它） | L1 保留 |
-| `metadata` | ~7 Java | 表列快照 | 问数校验消费 | L1 保留 |
-| `engine` / `router` / `sql` / `QueryService` | ~15 Java | 分析→路由→JDBC/Trino | 无 | L1 保留 |
-| `llm` | ~5 Java | 大模型客户端 | P3/问数调用 | L1 保留 |
-| `store` / `cache` / `vector` | ~13 Java | federal DDL、缓存、Milvus | 松（含 embedding 表） | L1 保留；Milvus 可后置 |
-| `ask/*`（含 knowledge/feedback/prompt/embed） | ~49 Java | 问数编排巨石 | **紧**（OntologyTools） | **L2 删除重建** |
-| `chatflow` + Apps UI | ~18 Java + Flow 编辑器 | DAG / 应用发布 | 松（调 Ask 节点） | **L2 删除重建**（二期） |
-| 控制台 Ask/Knowledge/Apps/Plaza | 多 Vue | 旧产品壳 | 松 | **L2 随后端重建** |
-| `ontology/draft` Deprecated | 已标废 | 按表起草 | 紧 | **L3 删入口与主路径** |
+| 能力 | 现状 LangChain4j | AgentScope Java | Tinyflow |
+| --- | --- | --- | --- |
+| 单轮补全 | `LlmClient.complete` | ChatModel / DashScope | 节点内需再接模型适配 |
+| 工具型 Agent | `AiServices` + `@Tool` | `ReActAgent` / Toolkit | 流程节点，不是原生 ReAct |
+| 多步编排 | 硬编码 stage / ChatFlow DAG | **框架内流水线 / Harness / 多 Agent** | 可视化 Chain JSON |
+| 通义官方 | OpenAI 兼容 URL 曲线接入 | **DashScope 一等公民** | 需另接 support 模块 |
+| 本仓库取舍 | 退役问数主路径 | **选定为编排与模型栈** | **不做**（避免与 AgentScope 抢编排） |
 
-控制台模块现状：`AskView` / `DatasourceView` / `KnowledgeView` / `AppsView` / `PublishedAppsView` / `UsersView` / `SetupView` / `LoginView` / 本体壳。  
-规划后 MVP 壳：**登录/Setup + 数据源 + 本体 + 新问数**；Apps/ChatFlow/Knowledge 广场二期再回。
+控制台若以后要「拖拽画布」，再单独立项；MVP **程序化 Agent + 固定问数流水线** 即可。
 
 ---
 
-## 3. 目标架构（重建后）
+## 3. 目标架构
 
 ```
-                    ┌──────────── 控制台 ────────────┐
-                    │ 本体（已有） │ 新问数 │ 数据源 │
-                    └──────┬───────┴────┬────┴───┬───┘
-                           │            │        │
-         P1/P2/P3 SPARQL ──┘            │        │
-                                        ▼        ▼
-              ┌────────────── 新 Ask Runtime（薄） ──────────────┐
-              │ 1 概念对齐（向量必存 + 字面）                      │
-              │ 2 SPARQL 扩 TBox 邻域                             │
-              │ 3 映射 → BusinessContext                          │
-              │ 4 联邦 SQL（QueryService）                        │
-              │ 5 （可选）知识短路 / LLM 摘要                     │
-              └──────────────────────────────────────────────────┘
-                                        │
-         L1：Auth · Catalog · Metadata · LLM · Trino/JDBC · federal DB
+┌─────────────────────── 控制台 ───────────────────────┐
+│  本体（L0）  │  新问数（SSE）  │  数据源  │  登录/Setup │
+└──────┬───────────────┬───────────────┬───────────────┘
+       │               │               │
+  P1/P2/P3 SPARQL      │               │
+       │               ▼               ▼
+       │    ┌──── Ask Runtime（薄门面）────┐
+       │    │  构造 RuntimeContext         │
+       │    │  调用 AgentScope 编排        │
+       │    │  把事件映射为 SSE            │
+       │    └─────────────┬───────────────┘
+       │                  ▼
+       │    ┌──── AgentScope Java ────────┐
+       │    │  Model: dashscope:qwen-*    │
+       │    │  Agent / Pipeline:          │
+       │    │    align → tbox → sql → answer
+       │    │  Tools（Java 实现，注册进 Toolkit）:
+       │    │    · ontology.align / sparql / neighborhood
+       │    │    · metadata.verify
+       │    │    · query.executeSql（只读守卫）
+       │    │    · （可选）knowledge.search
+       │    └─────────────┬───────────────┘
+       └──────────────────┼───────────────┘
+                          ▼
+              L1：Auth · Catalog · Metadata · QueryService · federal DB
 ```
 
-与旧 Ask 的差别：
+**固定问数流水线（默认图，代码配置，非拖拽）：**
 
-- **不再**以「知识库 → 本体工具 Agent → 元数据 → Insight」硬编码巨石为主叙事。  
-- **以本体 SPARQL 邻域为骨架**，SQL 只消费有映射的元素。  
-- ChatFlow 若回归：只编排「新 Ask Runtime」节点，不复刻旧 BuiltinAsk 四段耦合。
+1. **align** — 概念对齐（字面 + 必存向量索引）  
+2. **tbox** — SPARQL 扩邻域（复用 `OntologySparqlTemplates`）  
+3. **plan** — Agent 生成/修订只读 SQL（工具读 BusinessContext）  
+4. **sql** — `QueryService` 执行（SqlGuard）  
+5. **answer** — 摘要；不足则 **clarify**  
 
----
-
-## 4. 删除清单（L2 / L3）
-
-确认执行时按包删除或整目录退役（测试与 e2e 同步删）：
-
-### 4.1 立刻可删（L3）
-
-- 控制台「按表起草」主入口与相关 SSE 文案（`OntologyDraftService` 已 `@Deprecated`，删入口后可移出主包或进 `legacy/` 再清）  
-- Spark 未实现 501 路径（若无调用方）  
-- Demo / 不安全默认令牌（若仍存在于配置示例且非文档需要）  
-- 旧本体五段树（概念/码值/派生）前端残留文案与路由  
-
-### 4.2 第一期删除并重建（L2-Ask）
-
-| 删 | 重建为 |
-| --- | --- |
-| `AskService` 巨石编排 | `AskRuntime`：对齐 → SPARQL 邻域 → Context → SQL → 摘要 |
-| 旧 SSE stage 语义与前端强绑定 | 精简事件：`run` / `align` / `sparql` / `sql` / `answer` / `clarify` |
-| 散落 `InsightSession` 工具 Agent 主路径 | 工具 Agent **降级为可选澄清**，非主路径 |
-| Ask 前端 `AskView` 阶段 UI | 新问数页：对齐结果 + SPARQL 解释 + SQL + 答案 |
-
-**暂缓删、可挂起**：`ask/knowledge`、`ask/feedback`、`ask/prompt`——第一期可 **API 只读冻结或整模块移出路由**，避免一边删一边修评价链路；二期按新 Runtime 再接。
-
-### 4.3 第二期删除并重建（L2-ChatFlow）
-
-| 删 | 重建为 |
-| --- | --- |
-| `chatflow/*` 旧 BuiltinAsk 图与 migrator | 新 Flow：节点类型对齐 AskRuntime 步骤 |
-| Apps / Plaza / 重 Flow 编辑器 | 先 **API-only 发布** 或极简线性流程；编辑器后补 |
-
-### 4.4 明确不删（L1）
-
-- `security` / `account` / Login / Setup / Users（Users 可二期简化）  
-- `catalog` + Datasource  
-- `metadata`  
-- `QueryService` + engine/router/sql  
-- `llm`  
-- `store.FederalDataSource`（含 `fed_ontology_embedding`）  
-- Docker：MySQL + Trino（Milvus 可标 optional）
+澄清轮可再进 AgentScope 工具循环；**不再**以旧 `InsightSession` + LangChain4j 为主路径。
 
 ---
 
-## 5. 分阶段实施
+## 4. 现状盘点 → 处置
 
-### 阶段 0 — 冻结与契约（0.5～1 PR）
+| 模块 | 作用 | 处置 |
+| --- | --- | --- |
+| `security` / `account` | 登录角色 ACL | L1 保留 |
+| `catalog` + Datasource UI | 数据源 / Trino | L1 保留 |
+| `metadata` | 表列快照 | L1 保留；工具化给 Agent |
+| `engine` / `router` / `sql` / `QueryService` | 联邦执行 | L1 保留；工具化 |
+| `llm` + LangChain4j | OpenAI/Anthropic + AiServices | **替换为 AgentScope + DashScope**；`LlmClient` 可薄封装或删除 |
+| `store` / `cache` / `vector` | federal / Milvus | L1 保留；Milvus 可选 |
+| `ask/AskService` + ontologytools 中的 Agent 面 | 问数巨石 | **删主路径**；对齐/SPARQL 逻辑抽到工具与 Runtime |
+| `ask/ontologytools` 检索/向量 | 对齐能力 | **保留算法**，改由 AgentScope Tool 调用 |
+| `chatflow` + Apps / Plaza UI | 自研 DAG | **删除**（编排交给 AgentScope；应用入口二期再做「发布某 Agent 配置」） |
+| Knowledge / Feedback / Prompt | 附属 | 一期菜单隐藏或只读；二期 Tool |
+| `ontology/draft` | 表起草 | L3 删入口 |
 
-- 写清新 Ask API 契约（本文件 §6）  
-- 功能开关或分支：`legacy-ask` vs `ask-v2`（默认新）  
-- CI 保住本体 + L1 测试  
+控制台 MVP：**登录/Setup + 数据源 + 本体 + 新问数**。  
+不保留 ChatFlow 编辑器；**不上 Tinyflow**。
 
-### 阶段 1 — 抽 AskRuntime，旧 Ask 旁路
+---
 
-- 新建 `ask/runtime/*`，复用现有 `BusinessContextBuilder`、SPARQL 模板、`QueryService`  
-- `POST /api/v1/ask` 切到 Runtime；旧 `AskService` 标 Deprecated  
-- 新问数页最小 UI  
-- **验收**：同一本体种子问题上，能出 SPARQL 邻域证据 + 可执行 SQL（有映射时）  
+## 5. AgentScope 落地要点
 
-### 阶段 2 — 删除旧 Ask 巨石与无用前端
+### 5.1 依赖（示意）
 
-- 删 `AskService` 主路径、旧 stage 组件、无引用测试  
-- knowledge/feedback/prompt：**移出默认菜单**或只读  
-- e2e 改为新问数路径  
+```xml
+<!-- 版本以当时稳定的 AgentScope Java 2.x 为准 -->
+<dependency>
+  <groupId>io.agentscope</groupId>
+  <artifactId>agentscope-core</artifactId>
+</dependency>
+<dependency>
+  <groupId>io.agentscope</groupId>
+  <artifactId>agentscope-extensions-model-dashscope</artifactId>
+</dependency>
+```
 
-### 阶段 3 — ChatFlow / Apps 清场重建
+环境 / 配置：`DASHSCOPE_API_KEY` 或控制台写入的密钥；模型 id 形如 `dashscope:qwen-plus`。
 
-- 删旧 chatflow 运行时与 Apps UI  
-- 用 AskRuntime 步骤做默认线性「应用」  
-- 需要 DAG 再开编辑器  
+### 5.2 配置面（替换现「协议 openai/anthropic」）
+
+| 字段 | 含义 |
+| --- | --- |
+| `provider` | 默认 `dashscope`（可保留 openai 兼容作逃生舱，非主路径） |
+| `model` | `qwen-plus` / `qwen-max` 等 |
+| `apiKey` | DashScope Key |
+| （可选）`baseUrl` | 专有云 / VPC 端点 |
+
+前端 `models.ts` 预设改为通义系列；去掉「编排依赖 LangChain4j 协议」的心智。
+
+### 5.3 工具边界（必须白名单）
+
+只注册只读、可审计工具，例如：
+
+| Tool | 实现归属 |
+| --- | --- |
+| `align_question` | 现 `BusinessContextBuilder` |
+| `sparql_select` | `OntologyQueryService` + `OntologySparqlGuard` |
+| `class_neighborhood` | `OntologySparqlTemplates` |
+| `verify_metadata` | `MetadataVerifier` |
+| `run_readonly_sql` | `QueryService` + `SqlGuard` |
+| `search_knowledge` | 可选，二期 |
+
+禁止：任意写库、任意外部 SERVICE SPARQL、无守卫 SQL。
+
+### 5.4 与本体三条路径的关系
+
+| 路径 | 谁用 |
+| --- | --- |
+| P1 `/sparql`、P2 `/query-builder` | 控制台 / 调试；**不强制**经 Agent |
+| P3 `/nl-query` | 可改为 AgentScope 生成受限 SPARQL，或保留模板降级 |
+| 问数主路径 | **必须**经 AgentScope 流水线（align→tbox→sql→answer） |
+
+---
+
+## 6. 删除清单
+
+### 6.1 L3 立刻可删
+
+- 表起草控制台主入口与 SSE 主叙事  
+- Spark 501 桩（若无引用）  
+- 旧本体五段树文案 / 路由残留  
+
+### 6.2 L2 随 AgentScope 上线删除
+
+- `AskService` 内 `AiServices.builder` / Analyst 主路径  
+- `InsightSession` 作为默认工具宿主（逻辑迁 Tool）  
+- `chatflow/**`、`FlowController` 编排运行时、Apps 编辑器与 Plaza（或整模块移出默认构建）  
+- pom 中问数主路径对 `langchain4j` 的硬依赖（若无残留 OpenAI 逃生舱可暂留 core；目标去掉 AiServices）  
+
+### 6.3 明确不删（L1 + L0）
+
+- 本体 CRUD / SPARQL / 向量索引  
+- Auth、Catalog、Metadata、Query 管道、FederalDataSource、Docker MySQL+Trino  
+
+---
+
+## 7. 分阶段实施
+
+### 阶段 0 — 契约与依赖（本规划确认后）
+
+- 冻结本文与 SSE 事件名（§8）  
+- 引入 AgentScope + DashScope 依赖，打通「ping 通义」健康检查  
+- 分支策略：`ask-agentscope` 旁路，旧 Ask 仍可开关回退  
+
+### 阶段 1 — AskRuntime + 最小 Agent 流水线
+
+- 实现 `AskRuntime` 门面 → AgentScope Pipeline/Agent  
+- 注册 align / neighborhood / run_sql 三个工具  
+- `POST /api/v1/ask` 切到 Runtime；旧 `AskService` Deprecated  
+- 新问数页最小 UI（对齐证据 + SQL + 答案）  
+- **验收**：有映射的种子问题能跑通 align→SPARQL 邻域→SQL→答案  
+
+### 阶段 2 — 拆除旧编排
+
+- 删 AiServices 主路径、ChatFlow 运行时与 Apps 编辑器入口  
+- e2e 改新问数；文档淘汰 chatflow 阶段叙事为主文档  
+- P3 NL 可选切 AgentScope  
+
+### 阶段 3 — 附属能力挂回
+
+- knowledge / feedback / prompt 以 Tool + 只读 API 挂回  
+- （可选）「应用」= 发布一组 Agent 系统提示词与工具白名单，**不是** DAG 编辑器  
 
 ### 阶段 4 — L1 瘦身
 
-- ACL/配额/审计按生产需要裁剪配置面  
-- Milvus：无知识短路则 compose 标 profile  
-- `App.vue` 导航只留：本体 / 问数 / 数据源 / 设置  
+- 导航只留：本体 / 问数 / 数据源 / 设置  
+- Milvus compose 可选 profile  
+- 清理无用 LangChain4j 依赖  
 
 ---
 
-## 6. 新 Ask API 契约（草案）
+## 8. 新 Ask SSE 契约（草案）
 
 ```
-POST /api/v1/ask          SSE
-  events:
-    run        { id }
-    align      { status, confidence, hits[] }      # 概念对齐
-    tbox       { sparql?, concepts[], relations[], attributes[] }
-    sql        { sql, engine }                     # 可选多轮
-    answer     { text, rows? }
-    clarify    { message, candidates[] }
-    error      { message }
-
-GET  /api/v1/ask/runs/{id}   保留精简字段（问题、对齐、SPARQL、SQL、答案）
+POST /api/v1/ask   SSE
+  run      { id }
+  align    { status, confidence, hits[] }
+  tbox     { concepts[], relations[], attributes[], sparql? }
+  agent    { thought? | tool: name, args, resultSummary }  # AgentScope 可观测
+  sql      { sql, engine }
+  answer   { text, rows? }
+  clarify  { message, candidates[] }
+  error    { message }
 ```
 
-废弃对外承诺：旧 stage 名（`knowledge`/`ontology`/`metadata`/`insight` 硬序列）不再作为协议稳定面。
+废弃：旧 stage 协议（`knowledge` / `ontology` / `metadata` / `insight` 固定序列）作为稳定对外契约。
 
 ---
 
-## 7. 风险与原则
+## 9. 风险与原则
 
 | 风险 | 对策 |
 | --- | --- |
-| 误删 L1 导致无法联邦 SQL | 删除 PR 禁止动 `engine/catalog/security` 除非独立瘦身 PR |
-| 评价/知识历史数据 | 表保留；应用层先只读，二期再接 Runtime |
-| ChatFlow 用户资产 | 阶段 3 前导出/公告；迁移脚本只迁「能映射到 Runtime 步骤」的图 |
-| 范围膨胀 | 每阶段一 PR；不与本体 F4 用例生成绑同一 PR |
+| AgentScope 与 Spring 生命周期 | Agent/Toolkit 按请求或按会话创建；密钥不进日志 |
+| 工具幻觉调写接口 | 白名单 + SqlGuard + SparqlGuard |
+| ChatFlow 存量图 | 阶段 2 前导出备份；不自动迁移到 AgentScope |
+| 与 Tinyflow 摇摆 | **本文冻结：不用 Tinyflow**；要画布另开 RFC |
+| 通义配额 / 专有云 | `baseUrl` + 配置面预留 |
 
 原则：
 
-1. **本体契约稳定**：P1/P2/P3、向量必存、SPARQL 扩邻域不回退。  
-2. **先旁路再建、再删**：禁止「先删光再想 API」。  
-3. **有映射才 SQL**：无 `fed:mapped*` 的元素不得进查询。  
+1. **一个编排器**：AgentScope；本体查询能力继续用 SPARQL API。  
+2. **先旁路再删**：阶段 1 可回退旧 Ask。  
+3. **有映射才 SQL**。  
+4. **向量索引默认必存**不变。  
 
 ---
 
-## 8. 建议你拍板的选项
+## 10. 与上一版规划的差异
 
-| 选项 | 含义 | 建议 |
+| 项 | v1 | v2（本稿） |
 | --- | --- | --- |
-| **A 激进** | 阶段 1–2 连续做完；ChatFlow/知识库整模块先消失 | 适合内测、可接受功能回退 |
-| **B 稳健（推荐）** | 阶段 1 旁路上线 → 阶段 2 删旧 Ask → 阶段 3 再动 ChatFlow | 风险可控 |
-| **C 只拆 Ask** | ChatFlow/Apps 原样挂旧 Ask 适配器 | 最快见问数新链路，债务留下 |
-
-默认按 **B** 执行；你回复 A/B/C（或改优先级）后，从**阶段 0 契约 + 阶段 1 AskRuntime 旁路**开工。
+| 编排 | 自研 AskRuntime 步骤；ChatFlow 二期重建 | **AgentScope 做编排与工具循环** |
+| 模型 | 保留 LangChain4j openai/anthropic | **DashScope 主路径** |
+| Tinyflow | 未写死 | **明确不做** |
+| ChatFlow | 二期用 Runtime 步骤重建 DAG | **删除；不为 DAG 重建** |
+| 应用 | 绑定 Flow Version | 二期可选「Agent 配置发布」 |
 
 ---
 
-## 9. 本规划不包含
+## 11. 请确认后开工
 
-- 重写 Jena / 换 Stardog 商业引擎  
-- 本体菜单再改信息架构  
-- 生产发版与数据迁移演练细节（阶段 3 单开）  
+默认执行顺序：**阶段 0 → 1 → 2**（稳健）。  
+
+回复确认即可开工；若要改默认模型名、是否保留 OpenAI 逃生舱、知识库是否进阶段 1，一并说明。

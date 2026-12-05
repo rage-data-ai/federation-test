@@ -209,3 +209,5 @@ GET  /api/v1/ontology/versions …
 8. [ ] F4 用例生成（后续）  
 
 验收目标：三条路径都能对 OWL 跑 SELECT（默认可推理）；问业务数据仍用 SQL；向量索引默认必存。
+
+本体以外的问数/编排重建见 **`docs/non-ontology-rebuild-plan.md`（AgentScope 编排版）**：用 AgentScope Java + DashScope 替换 LangChain4j AiServices 与自研 ChatFlow；不上 Tinyflow。
