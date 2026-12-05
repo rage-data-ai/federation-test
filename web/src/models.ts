@@ -11,6 +11,18 @@ export type AgentModel = {
 
 export const AGENT_MODELS: AgentModel[] = [
   {
+    id: 'qwen-plus',
+    label: '通义千问 Plus（DashScope / AgentScope）',
+    protocol: 'dashscope',
+    baseUrl: ''
+  },
+  {
+    id: 'qwen-max',
+    label: '通义千问 Max（DashScope / AgentScope）',
+    protocol: 'dashscope',
+    baseUrl: ''
+  },
+  {
     id: 'grok-4.7',
     label: 'Grok 4.7',
     protocol: 'openai',
@@ -59,8 +71,8 @@ export const AGENT_MODELS: AgentModel[] = [
     baseUrl: 'https://aigateway.venusgroup.com.cn/ai/zhipu/anthropic'
   },
   {
-    id: 'qwen-plus',
-    label: '通义千问 Plus',
+    id: 'qwen-plus-openai-compat',
+    label: '通义千问 Plus（OpenAI 兼容网关）',
     protocol: 'openai',
     baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1'
   },
