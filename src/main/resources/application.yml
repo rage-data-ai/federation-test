@@ -74,11 +74,14 @@ federation:
   quota:
     max-requests-per-minute: ${FEDERATION_QUOTA_PER_MINUTE:120}
   llm:
-    protocol: ${LLM_PROTOCOL:openai}
+    # agentscope 编排默认走 DashScope：protocol=dashscope，model 如 qwen-plus；legacy 仍可用 openai/anthropic
+    protocol: ${LLM_PROTOCOL:dashscope}
     base-url: ${LLM_BASE_URL:}
-    api-key: ${LLM_API_KEY:}
-    model: ${LLM_MODEL:}
+    api-key: ${LLM_API_KEY:${DASHSCOPE_API_KEY:}}
+    model: ${LLM_MODEL:qwen-plus}
   ask:
+    # agentscope（默认）| legacy
+    orchestrator: ${FEDERATION_ASK_ORCHESTRATOR:agentscope}
     min-confidence: 0.5
     max-path-depth: 4
     sample-rows: 3

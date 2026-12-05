@@ -63,6 +63,9 @@ class AskControllerWebTest {
     private AskService askService;
 
     @MockitoBean
+    private com.cmcc.cmdevops.security.federation.ask.runtime.AskRuntime askRuntime;
+
+    @MockitoBean
     private ChatflowRuntime chatflowRuntime;
 
     @MockitoBean
@@ -177,7 +180,7 @@ class AskControllerWebTest {
             AskListener listener = invocation.getArgument(1);
             listener.emit("answer", Map.of("text", "42"));
             return null;
-        }).when(chatflowRuntime).ask(any(AskRequest.class), any());
+        }).when(askRuntime).ask(any(AskRequest.class), any());
 
         MvcResult mvcResult = mockMvc.perform(post("/api/v1/ask")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -187,22 +190,23 @@ class AskControllerWebTest {
         mockMvc.perform(MockMvcRequestBuilders.asyncDispatch(mvcResult))
                 .andExpect(status().isOk())
                 .andExpect(content().string(Matchers.containsString("done")));
-        verify(chatflowRuntime).ask(eq(new AskRequest("今天有多少告警？", List.of(), "conv-1")), any());
+        verify(askRuntime).ask(eq(new AskRequest("今天有多少告警？", List.of(), "conv-1")), any());
     }
 
     @Test
     void askRejectsWhenConcurrencyExhausted() throws Exception {
         FederationProperties props = new FederationProperties();
         props.getAsk().setMaxConcurrent(1);
+        props.getAsk().setOrchestrator("agentscope");
         AskController limited = new AskController(
-                askService, chatflowRuntime, llmClient, embedSettings, quotaService, props);
+                askService, askRuntime, chatflowRuntime, llmClient, embedSettings, quotaService, props);
         java.util.concurrent.CountDownLatch started = new java.util.concurrent.CountDownLatch(1);
         java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
         doAnswer(invocation -> {
             started.countDown();
             release.await(5, java.util.concurrent.TimeUnit.SECONDS);
             return null;
-        }).when(chatflowRuntime).ask(any(AskRequest.class), any());
+        }).when(askRuntime).ask(any(AskRequest.class), any());
         GatewayUser.set(new GatewayUser("admin", Set.of(GatewayRole.ADMIN, GatewayRole.QUERY)));
         Thread holder = Thread.ofVirtual().start(() -> limited.ask(new AskRequest("hold", List.of())));
         assertTrue(started.await(5, java.util.concurrent.TimeUnit.SECONDS));
@@ -218,7 +222,7 @@ class AskControllerWebTest {
     @Test
     void askErrorIsStreamed() throws Exception {
         doThrow(new IllegalStateException("llm-not-configured"))
-                .when(chatflowRuntime).ask(any(AskRequest.class), any());
+                .when(askRuntime).ask(any(AskRequest.class), any());
 
         MvcResult mvcResult = mockMvc.perform(post("/api/v1/ask")
                         .contentType(MediaType.APPLICATION_JSON)

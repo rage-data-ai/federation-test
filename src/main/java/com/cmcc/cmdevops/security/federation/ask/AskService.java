@@ -46,11 +46,15 @@ import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * 智能问数编排：知识库（可选短路）→ Ontology → Metadata → DataInsight。
+ * 旧版智能问数编排（LangChain4j AiServices）：知识库 → Ontology → Metadata → DataInsight。
  * <p>
+ * 默认编排已切换为 {@link com.cmcc.cmdevops.security.federation.ask.runtime.AskRuntime}（AgentScope）；
+ * 仅当 {@code federation.ask.orchestrator=legacy} 时由 ChatFlow 调用本类。
  * 事件：run、stage、knowledge、ontology、metadata、sql、result、clarify、answer、error，最后由调用方发 done。
- * 每次问数结束后落一条 {@link com.cmcc.cmdevops.security.federation.ask.feedback.AskRun}，供评价和建议引用。
+ *
+ * @deprecated 使用 AgentScope AskRuntime；本类待阶段 2 删除。
  */
+@Deprecated(since = "agentscope-ask-runtime", forRemoval = true)
 @Service
 public class AskService {
 

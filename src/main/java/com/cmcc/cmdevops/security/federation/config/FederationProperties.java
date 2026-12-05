@@ -534,6 +534,10 @@ public class FederationProperties {
     }
 
     public static class Ask {
+        /**
+         * 问数编排器：{@code agentscope}（默认，AgentScope + DashScope）或 {@code legacy}（旧 ChatFlow/LangChain4j）。
+         */
+        private String orchestrator = "agentscope";
         /** get_business_context 置信度低于该值时升级到多轮工具检索 */
         private double minConfidence = 0.5;
         private int maxPathDepth = 4;
@@ -580,6 +584,18 @@ public class FederationProperties {
         private int pgvectorIvfflatLists = 100;
         private int pgvectorHnswM = 16;
         private int pgvectorHnswEfConstruction = 64;
+
+        public String getOrchestrator() {
+            return orchestrator;
+        }
+
+        public void setOrchestrator(String orchestrator) {
+            this.orchestrator = orchestrator == null || orchestrator.isBlank() ? "agentscope" : orchestrator.trim();
+        }
+
+        public boolean agentscopeOrchestrator() {
+            return !"legacy".equalsIgnoreCase(orchestrator);
+        }
 
         public double getMinConfidence() {
             return minConfidence;
