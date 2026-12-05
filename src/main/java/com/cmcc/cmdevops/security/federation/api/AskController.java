@@ -18,9 +18,11 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
+import com.cmcc.cmdevops.security.federation.ask.AskListener;
 import com.cmcc.cmdevops.security.federation.ask.AskService;
 import com.cmcc.cmdevops.security.federation.ask.AskService.AskRequest;
 import com.cmcc.cmdevops.security.federation.ask.embed.AskEmbedSettings;
+import com.cmcc.cmdevops.security.federation.ask.runtime.AskRuntime;
 import com.cmcc.cmdevops.security.federation.chatflow.ChatflowRuntime;
 import com.cmcc.cmdevops.security.federation.config.FederationProperties;
 import com.cmcc.cmdevops.security.federation.llm.LlmClient;
@@ -38,24 +40,29 @@ public class AskController {
     private static final long TIMEOUT_MS = 15 * 60 * 1000L;
 
     private final AskService askService;
+    private final AskRuntime askRuntime;
     private final ChatflowRuntime chatflowRuntime;
     private final LlmClient llmClient;
     private final AskEmbedSettings embedSettings;
     private final QuotaService quotaService;
     private final Semaphore askSlots;
+    private final FederationProperties properties;
 
     public AskController(
             AskService askService,
+            AskRuntime askRuntime,
             ChatflowRuntime chatflowRuntime,
             LlmClient llmClient,
             AskEmbedSettings embedSettings,
             QuotaService quotaService,
             FederationProperties properties) {
         this.askService = askService;
+        this.askRuntime = askRuntime;
         this.chatflowRuntime = chatflowRuntime;
         this.llmClient = llmClient;
         this.embedSettings = embedSettings;
         this.quotaService = quotaService;
+        this.properties = properties;
         this.askSlots = new Semaphore(properties.getAsk().getMaxConcurrent());
     }
 
@@ -123,8 +130,15 @@ public class AskController {
     @PostMapping(value = "/ask", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter ask(@RequestBody AskRequest request) {
         quotaService.check(GatewayUser.current().name());
-        return stream("ask-", (emitter, cancelled) -> chatflowRuntime.ask(
-                request, (event, data) -> send(emitter, event, data, cancelled)));
+        boolean agentscope = properties.getAsk().agentscopeOrchestrator();
+        return stream("ask-", (emitter, cancelled) -> {
+            AskListener listener = (event, data) -> send(emitter, event, data, cancelled);
+            if (agentscope) {
+                askRuntime.ask(request, listener);
+            } else {
+                chatflowRuntime.ask(request, listener);
+            }
+        });
     }
 
     /**

@@ -752,6 +752,7 @@ function cycleTheme() {
         <label>
           协议
           <select v-model="llmForm.protocol">
+            <option value="dashscope">DashScope（AgentScope）</option>
             <option value="openai">OpenAI 兼容</option>
             <option value="anthropic">Anthropic 兼容</option>
           </select>
