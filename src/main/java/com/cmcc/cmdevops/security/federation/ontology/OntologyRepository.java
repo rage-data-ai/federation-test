@@ -47,6 +47,8 @@ import org.apache.jena.rdf.model.Resource;
 import org.apache.jena.vocabulary.OWL2;
 import org.apache.jena.vocabulary.RDF;
 import org.apache.jena.vocabulary.RDFS;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
 
 import com.cmcc.cmdevops.security.federation.ask.ontologytools.OntologyEmbeddingIndex;
@@ -68,9 +70,16 @@ public class OntologyRepository {
             "string", "integer", "long", "decimal", "double", "boolean", "date", "dateTime");
 
     private final OntologyStore store;
+    private final ApplicationEventPublisher events;
 
     public OntologyRepository(OntologyStore store) {
+        this(store, null);
+    }
+
+    @Autowired
+    public OntologyRepository(OntologyStore store, ApplicationEventPublisher events) {
         this.store = store;
+        this.events = events;
     }
 
     public Snapshot snapshot() {
@@ -507,8 +516,14 @@ public class OntologyRepository {
         ontologyMutated();
     }
 
-    /** 本体变更后丢弃进程内术语向量缓存；落盘按指纹隔离，旧文件可忽略。 */
-    private static void ontologyMutated() {
+    /**
+     * 本体变更后丢弃进程内术语向量缓存，并发布事件触发默认持久化重建
+     * （label/comment/alias 向量必存，无 semantic-enable 开关）。
+     */
+    private void ontologyMutated() {
         OntologyEmbeddingIndex.clearMemoryCache();
+        if (events != null) {
+            events.publishEvent(new OntologyMutatedEvent());
+        }
     }
 }

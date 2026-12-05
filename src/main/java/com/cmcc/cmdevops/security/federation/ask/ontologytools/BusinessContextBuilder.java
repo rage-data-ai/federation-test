@@ -176,6 +176,20 @@ public final class BusinessContextBuilder {
             matchSeeds.forEach(seed -> seedSpans.computeIfAbsent(seed, ignored -> new LinkedHashSet<>()).add(match.span()));
         }
 
+        // 问数主路径：命中种子后一律用 SPARQL 扩 TBox 邻域（对齐 Stardog；Snapshot 仅回退）。
+        for (String seed : seeds) {
+            for (String rel : views.relatedViaSparql(seed)) {
+                if (index.relations.containsKey(rel)) {
+                    relations.add(rel);
+                }
+            }
+            for (String attr : views.attributesViaSparql(seed)) {
+                if (index.attributes.containsKey(attr)) {
+                    attributes.add(attr);
+                }
+            }
+        }
+
         List<String> unresolved = new ArrayList<>();
         for (String seed : seeds) {
             Concept concept = index.concepts.get(seed);
@@ -389,19 +403,21 @@ public final class BusinessContextBuilder {
 
     public static List<Term> lexicon(Snapshot snapshot) {
         List<Term> terms = new ArrayList<>();
-        snapshot.concepts().forEach(c -> addTerms(terms, c.name(), "concept", c.labelZh(), c.labelEn(), c.aliases()));
-        snapshot.attributes().forEach(a -> addTerms(terms, a.name(), "attribute", a.labelZh(), a.labelEn(), a.aliases()));
-        snapshot.relations().forEach(r -> addTerms(terms, r.name(), "relation", r.labelZh(), r.labelEn(), r.aliases()));
-        snapshot.definedConcepts().forEach(d -> addTerms(terms, d.name(), "defined", d.labelZh(), d.labelEn(), d.aliases()));
-        snapshot.codes().forEach(c -> addTerms(terms, c.name(), "code", c.labelZh(), c.labelEn(), c.aliases()));
+        snapshot.concepts().forEach(c -> addTerms(terms, c.name(), "concept", c.labelZh(), c.labelEn(), c.aliases(), c.comment()));
+        snapshot.attributes().forEach(a -> addTerms(terms, a.name(), "attribute", a.labelZh(), a.labelEn(), a.aliases(), a.comment()));
+        snapshot.relations().forEach(r -> addTerms(terms, r.name(), "relation", r.labelZh(), r.labelEn(), r.aliases(), r.comment()));
+        snapshot.definedConcepts().forEach(d -> addTerms(terms, d.name(), "defined", d.labelZh(), d.labelEn(), d.aliases(), d.comment()));
+        snapshot.codes().forEach(c -> addTerms(terms, c.name(), "code", c.labelZh(), c.labelEn(), c.aliases(), c.comment()));
         return terms;
     }
 
-    private static void addTerms(List<Term> terms, String name, String kind, String labelZh, String labelEn, List<String> aliases) {
+    private static void addTerms(
+            List<Term> terms, String name, String kind, String labelZh, String labelEn, List<String> aliases, String comment) {
         String label = labelZh != null ? labelZh : name;
         addTerm(terms, name, kind, label, labelZh, "label", 1.0);
         addTerm(terms, name, kind, label, name, "name", 1.0);
         addTerm(terms, name, kind, label, labelEn, "labelEn", 0.9);
+        addTerm(terms, name, kind, label, comment, "comment", 0.8);
         if (aliases != null) {
             aliases.forEach(alias -> addTerm(terms, name, kind, label, alias, "alias", 0.85));
         }

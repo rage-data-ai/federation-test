@@ -107,6 +107,21 @@ public final class OntologyEmbeddingIndex {
         return built;
     }
 
+    /**
+     * 强制重建并写入持久化后端（跳过磁盘/JDBC 命中）。
+     * 本体变更后默认走这条路径：语义索引必存，不设 enable 开关。
+     */
+    public static OntologyEmbeddingIndex rebuild(List<Term> lexicon, TermEmbedder embedder, OntologyEmbeddingStore store) {
+        TermEmbedder engine = embedder == null ? new HashingTermEmbedder() : embedder;
+        String fingerprint = fingerprint(lexicon, engine.name());
+        OntologyEmbeddingIndex built = materialize(lexicon, engine, fingerprint);
+        if (store != null) {
+            store.save(built);
+        }
+        MEMORY.put(fingerprint, built);
+        return built;
+    }
+
     /** 测试用：清空进程内缓存。 */
     public static void clearMemoryCache() {
         MEMORY.clear();

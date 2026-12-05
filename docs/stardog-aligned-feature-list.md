@@ -37,6 +37,10 @@
 | 3 | 命中概念进 prompt → 生成结构化查询（Stardog 为 SPARQL；本产品落地为 **SQL 联邦**，见 §4） |
 | 4 | 执行 → LLM 摘要；找不到则明确拒答 |
 
+**与 Stardog 配置差异（本仓库产品约定）：**  
+Stardog 用 `voicebox.enabled` / `search.semantic.enabled` 控制是否建语义索引。  
+**本项目默认必存**：类/属性/关系等的 label、comment、alias 在本体变更时写入术语向量库（`embed-store=both`：联邦库 JDBC + 落盘），**不设语义索引开关**。可选 `pgvector-url` 只是 ANN 加速，未配置不影响必存路径。
+
 ---
 
 ## 2. 控制台信息架构（按你的菜单要求）
@@ -96,60 +100,112 @@
 
 ## 4. 功能清单（查询 / 问数）
 
-### F6 Voicebox 式检索（替换 indexOf 词表主路径）
+**主路径（对齐 Stardog Voicebox + OWL 仓库）：**
 
-- [ ] F6.1 构建元素索引：每个 Class/Attribute/Relationship/Axiom 一条文档（label+comment+aliases+kind）  
-- [ ] F6.2 问题 → LLM 抽概念短语（可关）  
-- [ ] F6.3 嵌入检索 top-k 元素（pgvector 或本地向量）；字面匹配仅作补充  
-- [ ] F6.4 命中后扩展：类的属性/关系邻域、相关公理  
-- [ ] F6.5 覆盖率：短语是否落在距离阈值内（对齐 check_answerable）  
+```
+问题
+ → 概念对齐（嵌入 + label/alias）
+ → SPARQL 查 TDB2 OWL（类邻域 / 属性 / 关系 / 公理）
+ → 带映射的元素编译为 BusinessContext
+ → 联邦 SQL 查业务数据（ABox 不在 OWL 里）
+```
 
-### F7 上下文 → SQL（本产品差异点）
+### F6 概念对齐（进 SPARQL 之前）
 
-Stardog 生成 SPARQL；本仓库数据在联邦 SQL：
+- [x] F6.1 元素索引：label+comment+aliases+kind（Snapshot 词表 → 向量文档）  
+- [x] F6.1b **默认必存**：本体 mutate 后 `OntologyEmbeddingIndexer` 重建并写入 JDBC/落盘；无 `search.semantic.enabled` 类开关  
+- [ ] F6.2 问题 → LLM 抽概念短语（可选增强，不影响向量落库）  
+- [x] F6.3 嵌入检索 + 字面优先合并（`BusinessContextBuilder`）  
+- [ ] F6.4 覆盖率：短语距离阈值 / 样例值（check_answerable 强化）  
 
-- [ ] F7.1 检索结果编译为 `BusinessContext`（表、列、join、条件、度量）  
-- [ ] F7.2 无映射的元素不得进入 SQL  
-- [ ] F7.3 Explorer 工具改为：`searchModel` / `describeClass` / `findRelationships` / `checkAnswerable`  
-- [ ] F7.4 拒答策略：覆盖不足时澄清，不编造谓词  
+### F7 用 SPARQL 查本体仓库（TBox）
 
-### F8 废弃
+- [x] F7.1 `OntologyQueryService` SELECT-only 执行器（已有）  
+- [x] F7.2 模板：`OntologySparqlTemplates`（类层级 / 类属性 / 类关系）  
+- [x] F7.3 `POST /api/v1/ontology/sparql` 调试与 Agent 调用（P1）  
+- [x] F7.3b `POST /api/v1/ontology/query-builder`（P2）  
+- [x] F7.3c `POST /api/v1/ontology/nl-query`（P3；LLM 或模板）  
+- [x] F7.4 问数主路径：命中种子后用 SPARQL 扩邻域（`BusinessContextBuilder`）  
+- [x] F7.5 邻域模板：`classHierarchy` / `classRelationships` / `classAttributes` / `classNeighborhood`  
+- [x] F7.6 受限 SPARQL 校验：`OntologySparqlGuard`  
 
-- [ ] F8.1 废弃「Snapshot 五种实体 + 全表 indexOf」作为主召回  
-- [ ] F8.2 废弃码值顶级实体与「派生概念」菜单名（能力并入属性枚举与公理）  
-- [ ] F8.3 废弃表勾选多阶段 draft 主入口  
+### F8 上下文 → 联邦 SQL（数据面）
+
+- [ ] F8.1 SPARQL 邻域结果 + `fed:mappedTable/Column` → `BusinessContext`  
+- [ ] F8.2 无映射元素不得进 SQL  
+- [ ] F8.3 拒答：覆盖不足则澄清  
+
+### F9 废弃
+
+- [x] F9.1 废弃「先全表 indexOf、没有才嵌入」  
+- [x] F9.2 废弃表起草控制台入口；DraftService `@Deprecated`  
+- [ ] F9.3 Snapshot 字段更名；码值并入属性枚举 UI  
 
 ---
 
 ## 5. API 形态（目标）
 
 ```
-GET  /api/v1/ontology                 → 全貌 Snapshot { classes, attributes, relationships, axioms }
-GET  /api/v1/ontology/classes
-GET  /api/v1/ontology/attributes
-GET  /api/v1/ontology/relationships
-GET  /api/v1/ontology/axioms
-PUT  /api/v1/ontology/classes/{name}  …
-PUT  /api/v1/ontology/attributes/{name}
-PUT  /api/v1/ontology/relationships/{name}
-PUT  /api/v1/ontology/axioms/{name}
-DELETE /api/v1/ontology/entities/{name}
+GET  /api/v1/ontology                 → 全貌 Snapshot
+POST /api/v1/ontology/sparql          → { query, withInference? } → SPARQL SELECT 结果（查 OWL）
+POST /api/v1/ontology/retrieve        → 概念对齐试跑（调试）
 POST /api/v1/ontology/generate        → 用例生成（SSE）
-POST /api/v1/ontology/retrieve        → Voicebox 式检索试跑（调试）
 GET  /api/v1/ontology/health
 GET  /api/v1/ontology/versions …
+… classes / attributes / relationships / axioms CRUD …
 ```
-
-过渡期可读旧字段名做一次迁移读入，写入只写新模型。
 
 ---
 
-## 6. 实施顺序与进度
+## 6. 最终实施规划（本轮）
 
-1. [x] 本清单入库；侧栏子菜单 + 全貌/四 List 壳（`App.vue` / `OntologyShell` / `OntologyView` panel）  
-2. [ ] 后端 Snapshot 改名为 classes/relationships/axioms；迁移 RdfIO（过渡期 API 仍用 concepts/relations/definedConcepts）  
-3. [x] Voicebox 检索：嵌入候选 + 字面优先合并（`BusinessContextBuilder`）；废弃「先全表 indexOf」  
-4. [x] 控制台移除表起草主入口；`OntologyDraftService` 标 `@Deprecated`；用例生成 API 待 F4  
-5. [x] e2e 子菜单用例；单测置信度断言对齐新召回  
+对齐 Stardog 的三条查法 + 本仓库「向量默认必存」约定。本轮只做可验收骨架，不铺开 F4 用例生成 UI。
 
-验收（当前）：控制台可按全貌/类/属性/关系/公理浏览编辑；问数召回已 Voicebox 化（字面优先 + 嵌入补充）。完整 Snapshot 更名与用例生成仍待办。
+### 目标架构
+
+```
+构造面：类/属性/关系/公理 CRUD → Jena TDB2 OWL
+         └─ mutate → OntologyEmbeddingIndexer 必写向量（label/comment/alias）
+
+查询面（三条路径，均默认 withInference）：
+  P1 手写 SPARQL     POST /api/v1/ontology/sparql
+  P2 Query Builder   POST /api/v1/ontology/query-builder  → 系统拼 SPARQL → 执行
+  P3 NL → SPARQL     POST /api/v1/ontology/nl-query
+                     → 嵌入对齐概念 →（LLM 或模板）生成受限 SPARQL → 白名单校验 → 执行
+
+问数主路径：
+  问题 → 概念对齐（字面+向量）→ SPARQL 扩 TBox 邻域 → BusinessContext → 联邦 SQL
+```
+
+### 本轮步骤
+
+| 步 | 内容 | 完成标准 |
+| --- | --- | --- |
+| A | 语义向量默认必存 | mutate 后 JDBC/落盘必有索引；无 enable 开关；单测绿 |
+| B | P1 手写 SPARQL | `/sparql` + `withInference`；公理推理可查出等价/逆属性类查询 |
+| C | P2 Query Builder | 入参 seedClass + relations/attributes → 生成 SELECT 并执行 |
+| D | P3 NL 查询 | 概念对齐 + 受限 SPARQL 生成（有 LLM 用 LLM，否则模板降级）+ 校验执行 |
+| E | 问数扩邻域 | 命中种子后用 SPARQL 模板取层级/关系/属性，编入 BusinessContext |
+| F | 提交 PR | 测试日志 + handoff；功能清单勾选本轮项 |
+
+### 明确不做（后续迭代）
+
+- F4 用例生成替换起草主入口  
+- Snapshot JSON 字段大规模更名  
+- 完整 Designer 画布重写  
+- 外挂商业 Stardog  
+
+---
+
+## 7. 实施顺序与进度
+
+1. [x] 本清单 + 侧栏子菜单壳  
+2. [ ] Snapshot 更名 classes/relationships/axioms（后续）  
+3. [x] 概念对齐：嵌入 + 字面优先；向量默认必存  
+4. [x] SPARQL 查本体：模板 + `/sparql` API（P1）  
+5. [x] P2 Query Builder API（`POST /query-builder`）  
+6. [x] P3 NL → SPARQL API（`POST /nl-query`）  
+7. [x] 问数主路径命中种子后 SPARQL 扩邻域  
+8. [ ] F4 用例生成（后续）  
+
+验收目标：三条路径都能对 OWL 跑 SELECT（默认可推理）；问业务数据仍用 SQL；向量索引默认必存。
