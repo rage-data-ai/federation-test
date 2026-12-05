@@ -1,0 +1,68 @@
+package com.cmcc.cmdevops.security.federation.ask.ontologytools;
+
+import java.util.List;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.context.event.EventListener;
+import org.springframework.stereotype.Component;
+
+import com.cmcc.cmdevops.security.federation.ask.OntologyTools;
+import com.cmcc.cmdevops.security.federation.ask.ontologytools.BusinessContextBuilder.Term;
+import com.cmcc.cmdevops.security.federation.config.FederationProperties;
+import com.cmcc.cmdevops.security.federation.ontology.OntologyMutatedEvent;
+import com.cmcc.cmdevops.security.federation.ontology.OntologyRepository;
+
+/**
+ * 本体语义概念向量默认常写：label / comment / alias → {@link OntologyEmbeddingStore}（及可选 pgvector）。
+ * 不设 Voicebox 式 {@code search.semantic.enabled} 开关。
+ */
+@Component
+public class OntologyEmbeddingIndexer {
+
+    private static final Logger log = LoggerFactory.getLogger(OntologyEmbeddingIndexer.class);
+
+    private final OntologyRepository repository;
+    private final TermEmbedder embedder;
+    private final OntologyEmbeddingStore store;
+    private final PgvectorTermRetriever pgvector;
+
+    public OntologyEmbeddingIndexer(
+            OntologyRepository repository,
+            FederationProperties properties,
+            OntologyEmbeddingStore store,
+            PgvectorTermRetriever pgvector) {
+        this.repository = repository;
+        this.embedder = OntologyTools.termEmbedderOf(properties);
+        this.store = store;
+        this.pgvector = pgvector;
+    }
+
+    OntologyEmbeddingIndexer(
+            OntologyRepository repository,
+            TermEmbedder embedder,
+            OntologyEmbeddingStore store,
+            PgvectorTermRetriever pgvector) {
+        this.repository = repository;
+        this.embedder = embedder == null ? new HashingTermEmbedder() : embedder;
+        this.store = store;
+        this.pgvector = pgvector;
+    }
+
+    @EventListener
+    public void onOntologyMutated(OntologyMutatedEvent ignored) {
+        reindex();
+    }
+
+    /** 从当前 Snapshot 重建并持久化术语向量。 */
+    public OntologyEmbeddingIndex reindex() {
+        List<Term> lexicon = BusinessContextBuilder.lexicon(repository.snapshot());
+        OntologyEmbeddingIndex.clearMemoryCache();
+        OntologyEmbeddingIndex index = OntologyEmbeddingIndex.rebuild(lexicon, embedder, store);
+        if (pgvector != null && pgvector.enabled()) {
+            pgvector.upsert(lexicon, embedder);
+        }
+        log.info("ontology embedding index persisted (terms={}, fingerprint={})", index.size(), index.fingerprint());
+        return index;
+    }
+}

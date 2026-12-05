@@ -17,6 +17,7 @@ import com.cmcc.cmdevops.security.federation.ontology.OntologyModel.Condition;
 import com.cmcc.cmdevops.security.federation.ontology.OntologyModel.DefinedConcept;
 import com.cmcc.cmdevops.security.federation.ontology.OntologyModel.Relation;
 import com.cmcc.cmdevops.security.federation.ontology.OntologyQueryService;
+import com.cmcc.cmdevops.security.federation.ontology.OntologySparqlTemplates;
 import com.cmcc.cmdevops.security.federation.ontology.OntologyVocabulary;
 
 /** Builds tool-facing views of ontology entities. */
@@ -36,10 +37,14 @@ public final class OntologyEntityViews {
                 .filter(attribute -> name.equals(attribute.domain()))
                 .map(attribute -> attributeView(index, attribute))
                 .toList();
-        List<String> related = index.relations.values().stream()
-                .filter(relation -> name.equals(relation.domain()) || name.equals(relation.range()))
-                .map(Relation::name)
-                .toList();
+        // 关系邻域走 SPARQL（查 OWL），Snapshot 仅作回退。
+        List<String> related = relatedViaSparql(name);
+        if (related.isEmpty()) {
+            related = index.relations.values().stream()
+                    .filter(relation -> name.equals(relation.domain()) || name.equals(relation.range()))
+                    .map(Relation::name)
+                    .toList();
+        }
         List<String> derived = index.defined.values().stream()
                 .filter(defined -> name.equals(defined.base()))
                 .map(DefinedConcept::name)
@@ -50,12 +55,26 @@ public final class OntologyEntityViews {
     }
 
     public List<String> subConcepts(String name) {
-        String sparql = "PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\n"
-                + "SELECT DISTINCT ?c WHERE { ?c rdfs:subClassOf <" + OntologyVocabulary.iri(name) + "> "
-                + "FILTER(isIRI(?c) && ?c != <" + OntologyVocabulary.iri(name) + "> "
-                + "&& STRSTARTS(STR(?c), \"" + OntologyVocabulary.SOC + "\")) } ORDER BY ?c";
-        return queryService.select(sparql, true).rows().stream()
+        return queryService.select(OntologySparqlTemplates.classHierarchy(name), true).rows().stream()
+                .filter(row -> row.size() >= 2 && "child".equals(row.get(0)))
+                .map(row -> OntologyVocabulary.localName(row.get(1)))
+                .toList();
+    }
+
+    public List<String> relatedViaSparql(String name) {
+        return queryService.select(OntologySparqlTemplates.classRelationships(name), true).rows().stream()
+                .filter(row -> !row.isEmpty())
                 .map(row -> OntologyVocabulary.localName(row.get(0)))
+                .distinct()
+                .toList();
+    }
+
+    /** 以 SPARQL 取该类上的数据类型属性本地名。 */
+    public List<String> attributesViaSparql(String name) {
+        return queryService.select(OntologySparqlTemplates.classAttributes(name), true).rows().stream()
+                .filter(row -> !row.isEmpty())
+                .map(row -> OntologyVocabulary.localName(row.get(0)))
+                .distinct()
                 .toList();
     }
 

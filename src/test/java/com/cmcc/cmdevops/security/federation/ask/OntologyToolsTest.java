@@ -94,7 +94,8 @@ class OntologyToolsTest {
     @Test
     void aliasMatchesLowerConfidenceAndUnknownQuestionHasNoMatch() {
         BusinessContext alias = tools.getBusinessContext("主机数量");
-        assertEquals(0.9, alias.confidence()); // alias 0.85 + certified 加成
+        // Voicebox 对齐：嵌入 + 字面合并；别名命中应能落到 Asset，置信度不低于别名权重。
+        assertTrue(alias.confidence() >= 0.85);
         assertEquals("Asset", alias.concepts().get(0).name());
 
         BusinessContext none = tools.getBusinessContext("今天天气怎么样");

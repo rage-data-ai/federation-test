@@ -558,12 +558,13 @@ public class FederationProperties {
         /** 术语向量落盘目录；空则默认为 ontologyStore 同级 ontology-embeddings */
         private String embedCacheDir = "";
         /**
-         * 术语向量持久化后端：{@code file}（仅落盘）、{@code jdbc}（仅联邦库）、
-         * {@code both}（JDBC 优先加载，双写；对齐 Auto Ontology 共享索引）。
+         * 术语向量持久化后端（默认必存，无 semantic-enable 开关）：{@code file}（仅落盘）、
+         * {@code jdbc}（仅联邦库）、{@code both}（JDBC 优先加载，双写）。
          */
         private String embedStore = "both";
         /**
-         * 可选 Postgres + pgvector JDBC URL。空则禁用，问数回退本地/联邦库索引。
+         * 可选 Postgres + pgvector JDBC URL（ANN 加速，不是「是否存向量」开关）。
+         * 空则禁用 pgvector，问数仍用默认 JDBC/落盘索引。
          * 例：{@code jdbc:postgresql://localhost:5432/ontology}
          */
         private String pgvectorUrl = "";

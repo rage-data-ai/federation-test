@@ -24,6 +24,44 @@ import { KINDS, OPERATORS, useOntologyEditor, type KindKey } from './composables
 import type { CatalogRecord, LlmConfig, MetadataTable, OntologyBundle, OntologyEntity } from './types'
 import { emptyOntology, errMessage } from './types'
 
+const props = withDefaults(
+  defineProps<{
+    /** Stardog 对齐子菜单：全貌 / 类 / 属性 / 关系 / 公理 */
+    panel?: 'overview' | 'classes' | 'attributes' | 'relationships' | 'axioms'
+  }>(),
+  { panel: 'overview' }
+)
+
+const panelTitle = computed(() => {
+  switch (props.panel) {
+    case 'classes':
+      return '类'
+    case 'attributes':
+      return '属性'
+    case 'relationships':
+      return '关系'
+    case 'axioms':
+      return '公理'
+    default:
+      return '本体全貌'
+  }
+})
+
+const panelKind = computed<KindKey | null>(() => {
+  switch (props.panel) {
+    case 'classes':
+      return 'concept'
+    case 'attributes':
+      return 'attribute'
+    case 'relationships':
+      return 'relation'
+    case 'axioms':
+      return 'defined'
+    default:
+      return null
+  }
+})
+
 type TreeAdd = { kind: KindKey; preset?: Record<string, unknown> } | null
 
 type TreeRow = {
@@ -248,8 +286,53 @@ function toggleNode(key: string) {
   openNodes.value = next
 }
 
-/** 概念下挂属性、关系、派生概念和子概念，属性下挂码值；挂不上的放进"未归属"。 */
+/** Stardog List 视图：单类面板只列该类元素（类/属性/关系/公理）。 */
+const flatPanelTree = computed((): TreeRow[] => {
+  const kind = panelKind.value
+  if (!kind) {
+    return []
+  }
+  const def = KINDS.find((item) => item.key === kind)
+  if (!def) {
+    return []
+  }
+  const s = snapshot.value
+  const q = query.value.trim().toLowerCase()
+  const hit = (item: OntologyEntity) =>
+    !q ||
+    item.name.toLowerCase().includes(q) ||
+    (item.labelZh || '').toLowerCase().includes(q) ||
+    (item.aliases || []).some((a) => a.toLowerCase().includes(q)) ||
+    (item.value != null && String(item.value).toLowerCase() === q)
+  const list = ((s as Record<string, OntologyEntity[]>)[def.list] || []).filter(hit)
+  const rows: TreeRow[] = [
+    {
+      type: 'section',
+      key: `panel-${kind}`,
+      depth: 0,
+      label: def.label,
+      count: list.length,
+      add: { kind }
+    }
+  ]
+  for (const item of list) {
+    rows.push({
+      type: 'item',
+      key: `${kind}:${item.name}`,
+      depth: 1,
+      kind,
+      item,
+      label: item.labelZh || item.name
+    })
+  }
+  return rows
+})
+
+/** 概念下挂属性、关系、派生概念和子概念，属性下挂码值；挂不上的放进"未归属"。全貌用。 */
 const tree = computed(() => {
+  if (panelKind.value) {
+    return flatPanelTree.value
+  }
   const s = snapshot.value
   const q = query.value.trim().toLowerCase()
   const hit = (item: OntologyEntity) =>
@@ -410,11 +493,11 @@ const tree = computed(() => {
 })
 
 const KIND_TAG: Record<string, string> = {
-  concept: '概念',
+  concept: '类',
   attribute: '属性',
-  code: '码值',
+  code: '枚举',
   relation: '关系',
-  defined: '派生'
+  defined: '公理'
 }
 
 function rowSub(row: TreeRow) {
@@ -658,7 +741,7 @@ function ensureConditions() {
 <template>
   <section class="onto" aria-labelledby="onto-title">
     <header class="module-head">
-      <h1 id="onto-title">本体建模</h1>
+      <h1 id="onto-title">{{ panelTitle }}</h1>
       <div class="head-side">
         <span class="head-note">
           <template v-if="subjects.length">{{ subject || UNASSIGNED }}：</template>
@@ -668,7 +751,23 @@ function ensureConditions() {
         <button type="button" @click="openVersions">版本</button>
         <button type="button" @click="showTurtle">导出 Turtle</button>
         <button v-if="llm && (!llm.configured || !llm.apiKeySet)" type="button" @click="openLlmSettings">配置大模型</button>
-        <button v-else class="primary" type="button" @click="openDraft">大模型起草</button>
+        <button
+          v-else-if="panel === 'overview'"
+          class="primary"
+          type="button"
+          title="旧「按表起草」已废弃；请按类/属性/关系/公理建模，用例生成见功能清单 F4"
+          @click="createKind(panelKind || 'concept')"
+        >
+          新建类
+        </button>
+        <button
+          v-else
+          class="primary"
+          type="button"
+          @click="createKind(panelKind || 'concept')"
+        >
+          新建{{ panelTitle }}
+        </button>
       </div>
     </header>
 
@@ -697,7 +796,13 @@ function ensureConditions() {
         </div>
       </div>
       <p v-if="error && !selected" class="err pad">{{ error }}</p>
-      <p v-if="!tree.length" class="hint pad">{{ query ? '没有匹配的实体' : subjects.length ? '这个主题域还是空的，先起草或新建概念' : '本体还是空的，先起草或新建概念' }}</p>
+      <p v-if="!tree.length" class="hint pad">{{
+        query
+          ? '没有匹配的实体'
+          : subjects.length
+            ? '这个主题域还是空的，请新建类/属性/关系/公理'
+            : '本体还是空的，请在「类」中新建，或查看 docs/stardog-aligned-feature-list.md'
+      }}</p>
       <div class="tree">
         <div
           v-for="row in tree"
@@ -750,28 +855,35 @@ function ensureConditions() {
     </aside>
 
     <div class="canvas">
-      <OntologyGraph :snapshot="snapshot" :fresh="fresh" :active="selected && !isNew ? form.name : ''" @pick="onPick" />
-      <div v-if="!snapshot.concepts.length" class="guide">
-        <h2>从数据表起草本体</h2>
+      <OntologyGraph
+        v-if="panel === 'overview'"
+        :snapshot="snapshot"
+        :fresh="fresh"
+        :active="selected && !isNew ? form.name : ''"
+        @pick="onPick"
+      />
+      <p v-else class="hint pad">List 视图（对齐 Stardog Designer）。全貌画布请切到「全貌」子菜单。</p>
+      <div v-if="!snapshot.concepts.length && panel === 'overview'" class="guide">
+        <h2>按 Stardog Designer 建模</h2>
         <ol>
           <li>
-            <b>定主题域，勾选表</b>
-            <span>一次起草的表归到同一个主题域。用已经采集的 MySQL、ClickHouse、ES 表，Kafka 暂不映射。</span>
+            <b>类</b>
+            <span>在「类」子菜单新建业务类，并映射物理表与主键列。</span>
           </li>
           <li>
-            <b>读结构和样例</b>
-            <span>每张表取 3 行样例，连同列名交给大模型。</span>
+            <b>属性 / 关系</b>
+            <span>DatatypeProperty 与 ObjectProperty；关系两端填 join 列。</span>
           </li>
           <li>
-            <b>生成并写入</b>
-            <span>概念、属性、关系、码值直接进本体，图上用琥珀色描边标出。</span>
+            <b>公理</b>
+            <span>子类、等价限制、属性特性等；问数检索改为嵌入对齐 label/comment。</span>
           </li>
         </ol>
-        <button v-if="llm && (!llm.configured || !llm.apiKeySet)" type="button" @click="openLlmSettings">先配置大模型</button>
-        <button v-else class="primary" type="button" @click="openDraft">选择表并起草</button>
+        <p class="hint">旧「按表多阶段起草」已废弃。用例生成（Voicebox for Designer）见功能清单 F4。</p>
+        <button class="primary" type="button" @click="createKind('concept')">新建类</button>
       </div>
       <div v-if="fresh.length" class="draft-note">
-        本次起草新写入 {{ fresh.length }} 个实体，图中琥珀色描边。
+        最近写入 {{ fresh.length }} 个实体。
         <button class="link" type="button" @click="fresh = []">知道了</button>
       </div>
     </div>

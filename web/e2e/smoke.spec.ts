@@ -102,8 +102,10 @@ test.describe('console smoke', () => {
     await skip.focus()
     await expect(skip).toBeFocused()
 
-    await page.getByRole('button', { name: '本体建模' }).click()
-    await expect(page.locator('#onto-title')).toHaveText('本体建模')
+    const rail = page.getByRole('navigation', { name: '模块' })
+    await rail.getByRole('button', { name: '本体', exact: true }).click()
+    await rail.getByRole('button', { name: '全貌', exact: true }).click()
+    await expect(page.locator('#onto-title')).toHaveText('本体全貌')
 
     await page.getByRole('button', { name: '智能问数' }).click()
     await expect(page.locator('#ask-title')).toHaveText('智能问数')
@@ -123,15 +125,14 @@ test.describe('console smoke', () => {
     await expect(dialog).toHaveCount(0)
   })
 
-  test('ontology draft dialog traps focus and closes on Escape', async ({ page }) => {
+  test('ontology class submenu opens list view', async ({ page }) => {
     await page.goto('/')
-    await page.getByRole('button', { name: '本体建模' }).click()
-    await page.getByRole('button', { name: /起草/ }).first().click()
-    const dialog = page.getByRole('dialog', { name: '大模型起草' })
-    await expect(dialog).toBeVisible()
-    await expect(dialog).toHaveAttribute('aria-modal', 'true')
-    await page.keyboard.press('Escape')
-    await expect(dialog).toHaveCount(0)
+    const rail = page.getByRole('navigation', { name: '模块' })
+    await rail.getByRole('button', { name: '本体', exact: true }).click()
+    await rail.getByRole('button', { name: '类', exact: true }).click()
+    await expect(page.locator('#onto-title')).toHaveText('类')
+    await rail.getByRole('button', { name: '公理', exact: true }).click()
+    await expect(page.locator('#onto-title')).toHaveText('公理')
   })
 
   test('catalog form dialog traps focus and closes on Escape', async ({ page }) => {
@@ -150,12 +151,18 @@ test.describe('console smoke', () => {
   test('axe: no serious/critical violations on module shells', async ({ page }) => {
     const modules: Array<{ button: string; title: string }> = [
       { button: '数据源管理', title: '#ds-title' },
-      { button: '本体建模', title: '#onto-title' },
+      { button: '本体', title: '#onto-title' },
       { button: '智能问数', title: '#ask-title' }
     ]
     for (const mod of modules) {
       await page.goto('/')
       await page.getByRole('button', { name: mod.button }).click()
+      if (mod.button === '本体') {
+        await page
+          .getByRole('navigation', { name: '模块' })
+          .getByRole('button', { name: '全貌', exact: true })
+          .click()
+      }
       await expect(page.locator(mod.title)).toBeVisible()
       const results = await new AxeBuilder({ page })
         .withTags(['wcag2a', 'wcag2aa'])
