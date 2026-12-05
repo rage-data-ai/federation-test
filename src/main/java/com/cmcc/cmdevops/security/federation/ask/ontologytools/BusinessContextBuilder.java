@@ -108,16 +108,18 @@ public final class BusinessContextBuilder {
         OntologyIndex index = new OntologyIndex(snapshot);
         List<String> warnings = new ArrayList<>();
         List<Term> lexicon = lexicon(snapshot);
-        List<Match> matches = exclusive ? new ArrayList<>()
-                : match(question == null ? "" : question, lexicon, warnings);
-        if (!exclusive && question != null && matches.isEmpty()) {
-            // 无字面命中：可选 pgvector → 本地/联邦嵌入索引 → n-gram
+        // Stardog Voicebox 对齐：嵌入召回语义候选；字面 label/alias 命中优先保留（避免弱嵌入抢走正确别名）。
+        List<Match> matches = new ArrayList<>();
+        if (!exclusive && question != null && !question.isBlank()) {
+            List<Match> literal = match(question, lexicon, warnings);
+            List<Match> semantic = new ArrayList<>();
             if (pgvector != null && pgvector.enabled()) {
-                matches.addAll(pgvector.retrieve(question, lexicon, termEmbedder, 5));
+                semantic.addAll(pgvector.retrieve(question, lexicon, termEmbedder, 8));
             }
-            if (matches.isEmpty()) {
-                matches.addAll(EmbeddingTermRetriever.retrieve(question, lexicon, termEmbedder, embeddingStore, 5));
+            if (semantic.isEmpty()) {
+                semantic.addAll(EmbeddingTermRetriever.retrieve(question, lexicon, termEmbedder, embeddingStore, 8));
             }
+            matches = preferLiteralThenSemantic(literal, semantic);
             if (matches.isEmpty()) {
                 matches.addAll(NgramTermRetriever.retrieve(question, lexicon, 5));
             }
@@ -305,6 +307,26 @@ public final class BusinessContextBuilder {
         if (concept != null) {
             seeds.add(concept);
         }
+    }
+
+    /**
+     * 字面命中优先：已有 label/alias 命中时，嵌入只补充尚未命中的实体；
+     * 无字面命中时整段采用嵌入（Voicebox 主路径）。
+     */
+    static List<Match> preferLiteralThenSemantic(List<Match> literal, List<Match> semantic) {
+        if (literal == null || literal.isEmpty()) {
+            return semantic == null ? List.of() : new ArrayList<>(semantic);
+        }
+        Map<String, Match> byEntity = new LinkedHashMap<>();
+        for (Match match : literal) {
+            byEntity.put(match.entity(), match);
+        }
+        if (semantic != null) {
+            for (Match match : semantic) {
+                byEntity.putIfAbsent(match.entity(), match);
+            }
+        }
+        return new ArrayList<>(byEntity.values());
     }
 
     public static List<Match> match(String question, List<Term> lexicon, List<String> warnings) {
