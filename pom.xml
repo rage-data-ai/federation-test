@@ -27,7 +27,6 @@
         <jena.version>6.2.0</jena.version>
         <trino.jdbc.version>476</trino.jdbc.version>
         <clickhouse.jdbc.version>0.8.2</clickhouse.jdbc.version>
-        <langchain4j.version>1.22.0</langchain4j.version>
         <agentscope.version>2.0.4</agentscope.version>
     </properties>
 
@@ -37,13 +36,6 @@
                 <groupId>com.fasterxml.jackson</groupId>
                 <artifactId>jackson-bom</artifactId>
                 <version>2.22.1</version>
-                <type>pom</type>
-                <scope>import</scope>
-            </dependency>
-            <dependency>
-                <groupId>dev.langchain4j</groupId>
-                <artifactId>langchain4j-bom</artifactId>
-                <version>${langchain4j.version}</version>
                 <type>pom</type>
                 <scope>import</scope>
             </dependency>
@@ -120,19 +112,7 @@
             <artifactId>jena-tdb2</artifactId>
             <version>${jena.version}</version>
         </dependency>
-        <dependency>
-            <groupId>dev.langchain4j</groupId>
-            <artifactId>langchain4j</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>dev.langchain4j</groupId>
-            <artifactId>langchain4j-open-ai</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>dev.langchain4j</groupId>
-            <artifactId>langchain4j-anthropic</artifactId>
-        </dependency>
-        <!-- AgentScope 问数编排（DashScope）；LangChain4j 暂留供 legacy 回退 -->
+        <!-- AgentScope：问数编排 + 控制台模型客户端（DashScope / OpenAI / Anthropic） -->
         <dependency>
             <groupId>io.agentscope</groupId>
             <artifactId>agentscope-core</artifactId>
@@ -141,6 +121,16 @@
         <dependency>
             <groupId>io.agentscope</groupId>
             <artifactId>agentscope-extensions-model-dashscope</artifactId>
+            <version>${agentscope.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>io.agentscope</groupId>
+            <artifactId>agentscope-extensions-model-openai</artifactId>
+            <version>${agentscope.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>io.agentscope</groupId>
+            <artifactId>agentscope-extensions-model-anthropic</artifactId>
             <version>${agentscope.version}</version>
         </dependency>
         <dependency>

@@ -69,7 +69,7 @@ docker compose -f docker-compose.deps.yml --profile milvus up -d   # 可选
 
 Milvus 为单机嵌入式 etcd + 本地存储（`docker/milvus/`），不另起 etcd/minio。
 
-问数默认协议 `dashscope` + `qwen-plus`（AgentScope）。`LlmClient` 仍保留 OpenAI/Anthropic 作逃生舱（控制台「模型」可改 protocol）；CI 不依赖真实 Key。
+问数与控制台模型客户端均走 **AgentScope**（`dashscope` / `openai` 兼容 / `anthropic` 兼容扩展模块）。默认协议 `dashscope` + `qwen-plus`。仓库不再依赖 LangChain4j；CI 不依赖真实 Key。
 
 ## 接口
 

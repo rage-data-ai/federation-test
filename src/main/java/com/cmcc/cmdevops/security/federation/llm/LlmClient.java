@@ -1,7 +1,9 @@
 package com.cmcc.cmdevops.security.federation.llm;
 
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
@@ -12,14 +14,23 @@ import org.springframework.stereotype.Component;
 
 import com.cmcc.cmdevops.security.federation.config.FederationProperties;
 
-import dev.langchain4j.data.message.AiMessage;
-import dev.langchain4j.data.message.SystemMessage;
-import dev.langchain4j.data.message.UserMessage;
-import dev.langchain4j.model.anthropic.AnthropicChatModel;
-import dev.langchain4j.model.chat.ChatModel;
-import dev.langchain4j.model.openai.OpenAiChatModel;
+import io.agentscope.core.message.Msg;
+import io.agentscope.core.message.MsgRole;
+import io.agentscope.core.message.TextBlock;
+import io.agentscope.core.message.ThinkingBlock;
+import io.agentscope.core.model.ChatResponse;
+import io.agentscope.core.model.ExecutionConfig;
+import io.agentscope.core.model.GenerateOptions;
+import io.agentscope.core.model.Model;
+import io.agentscope.extensions.model.anthropic.AnthropicChatModel;
+import io.agentscope.extensions.model.dashscope.DashScopeChatModel;
+import io.agentscope.extensions.model.openai.OpenAIChatModel;
 import jakarta.annotation.PostConstruct;
 
+/**
+ * 控制台「模型」配置与轻量补全（P3 / 提示词起草 /llm/test）。
+ * 实现全部走 AgentScope 客户端（DashScope / OpenAI 兼容 / Anthropic 兼容），不再依赖 LangChain4j。
+ */
 @Component
 public class LlmClient {
 
@@ -27,7 +38,7 @@ public class LlmClient {
 
     private final FederationProperties.Llm config;
     private final LlmSettingsStore settingsStore;
-    private volatile ChatModel model;
+    private volatile Model model;
 
     @Autowired
     public LlmClient(FederationProperties properties, LlmSettingsStore settingsStore) {
@@ -39,18 +50,18 @@ public class LlmClient {
         this.settingsStore = settingsStore;
     }
 
-    private LlmClient(FederationProperties.Llm config, ChatModel model) {
+    private LlmClient(FederationProperties.Llm config, Model model) {
         this.config = config;
         this.settingsStore = null;
         this.model = model;
     }
 
-    /** 使用现成的模型实例，不读取配置。 */
-    public static LlmClient of(ChatModel model) {
+    /** 使用现成的 AgentScope 模型实例，不读取配置。 */
+    public static LlmClient of(Model model) {
         FederationProperties.Llm config = new FederationProperties.Llm();
         config.setProtocol("custom");
         config.setBaseUrl("custom");
-        config.setModel(model.getClass().getSimpleName());
+        config.setModel(model.getModelName() == null ? model.getClass().getSimpleName() : model.getModelName());
         return new LlmClient(config, model);
     }
 
@@ -95,18 +106,17 @@ public class LlmClient {
         fill(trial, settings, false);
         requireConfigured(trial);
         try {
-            String reply = build(trial).chat(SystemMessage.from("只回复 ok"), UserMessage.from("ping")).aiMessage().text();
-            return reply == null ? "" : reply.strip();
+            return completeWith(build(trial), "只回复 ok", "ping");
         } catch (RuntimeException e) {
             throw new IllegalArgumentException(AnthropicResponseGuard.explain(e), e);
         }
     }
 
-    public ChatModel model() {
+    public Model model() {
         if (!config.isConfigured()) {
             throw new IllegalStateException("未配置大模型：请点左侧「模型」填写协议、接口地址和模型名");
         }
-        ChatModel current = model;
+        Model current = model;
         if (current == null) {
             synchronized (this) {
                 if (model == null) {
@@ -120,32 +130,58 @@ public class LlmClient {
 
     public String complete(String system, String user) {
         try {
-            ChatModel chat = model();
-            String reply = replyText(chat.chat(SystemMessage.from(system), UserMessage.from(user)).aiMessage());
-            if (reply == null || reply.isBlank()) {
-                reply = replyText(chat.chat(SystemMessage.from(system), UserMessage.from(user)).aiMessage());
-            }
-            return reply;
+            return completeWith(model(), system, user);
         } catch (RuntimeException e) {
             throw new IllegalArgumentException(AnthropicResponseGuard.explain(e), e);
         }
     }
 
+    private static String completeWith(Model chat, String system, String user) {
+        List<Msg> messages = new ArrayList<>();
+        if (system != null && !system.isBlank()) {
+            messages.add(Msg.builder().role(MsgRole.SYSTEM).textContent(system).build());
+        }
+        messages.add(Msg.builder().role(MsgRole.USER).textContent(user == null ? "" : user).build());
+        ChatResponse last = chat.stream(messages, List.of(), GenerateOptions.builder().build()).blockLast();
+        String reply = replyText(last);
+        if (reply == null || reply.isBlank()) {
+            last = chat.stream(messages, List.of(), GenerateOptions.builder().build()).blockLast();
+            reply = replyText(last);
+        }
+        return reply == null ? "" : reply.strip();
+    }
+
     /** 正式回答为空时，使用思考内容里带 JSON 的部分。思考模型常把正文留空。 */
-    static String replyText(AiMessage message) {
-        if (message == null) {
+    static String replyText(ChatResponse response) {
+        if (response == null || response.getContent() == null) {
             return null;
         }
-        String text = message.text();
-        if (text != null && !text.isBlank()) {
-            return text;
+        StringBuilder text = new StringBuilder();
+        String thinkingWithJson = null;
+        for (var block : response.getContent()) {
+            if (block instanceof TextBlock textBlock) {
+                String piece = textBlock.getText();
+                if (piece != null && !piece.isBlank()) {
+                    if (text.length() > 0) {
+                        text.append('\n');
+                    }
+                    text.append(piece);
+                }
+            } else if (block instanceof ThinkingBlock thinkingBlock) {
+                String thinking = thinkingBlock.getThinking();
+                if (thinking != null && thinking.indexOf('{') >= 0) {
+                    thinkingWithJson = thinking;
+                }
+            }
         }
-        String thinking = message.thinking();
-        if (thinking != null && thinking.indexOf('{') >= 0) {
+        if (text.length() > 0) {
+            return text.toString();
+        }
+        if (thinkingWithJson != null) {
             log.info("大模型正式回答为空，改用思考内容中的 JSON");
-            return thinking;
+            return thinkingWithJson;
         }
-        return text;
+        return null;
     }
 
     private void apply(Settings settings, boolean fromFile) {
@@ -154,9 +190,10 @@ public class LlmClient {
 
     private static void fill(FederationProperties.Llm target, Settings settings, boolean fromFile) {
         String protocol = settings.protocol() == null || settings.protocol().isBlank()
-                ? "openai" : settings.protocol().strip().toLowerCase(Locale.ROOT);
-        if (!protocol.equals("openai") && !protocol.equals("anthropic")) {
-            throw new IllegalArgumentException("协议只支持 openai 或 anthropic");
+                ? "openai"
+                : settings.protocol().strip().toLowerCase(Locale.ROOT);
+        if (!protocol.equals("openai") && !protocol.equals("anthropic") && !protocol.equals("dashscope")) {
+            throw new IllegalArgumentException("协议只支持 dashscope、openai 或 anthropic");
         }
         target.setProtocol(protocol);
         target.setBaseUrl(settings.baseUrl() == null ? "" : settings.baseUrl().strip());
@@ -191,35 +228,56 @@ public class LlmClient {
         return copy;
     }
 
-    static ChatModel build(FederationProperties.Llm config) {
-        Duration timeout = Duration.ofSeconds(config.getTimeoutSeconds());
-        return switch (config.getProtocol().toLowerCase(Locale.ROOT)) {
-            case "openai" -> OpenAiChatModel.builder()
-                    .baseUrl(config.getBaseUrl())
+    static Model build(FederationProperties.Llm config) {
+        GenerateOptions options = GenerateOptions.builder()
+                .temperature(config.getTemperature())
+                .maxTokens(config.getMaxTokens())
+                .executionConfig(ExecutionConfig.builder()
+                        .timeout(Duration.ofSeconds(config.getTimeoutSeconds()))
+                        .build())
+                .build();
+        String protocol = config.getProtocol() == null ? "" : config.getProtocol().toLowerCase(Locale.ROOT);
+        return switch (protocol) {
+            case "dashscope" -> {
+                DashScopeChatModel.Builder builder = DashScopeChatModel.builder()
+                        .apiKey(resolveDashScopeKey(config))
+                        .modelName(config.getModel())
+                        .stream(false)
+                        .defaultOptions(options);
+                if (config.getBaseUrl() != null && !config.getBaseUrl().isBlank()) {
+                    builder.baseUrl(config.getBaseUrl().strip());
+                }
+                yield builder.build();
+            }
+            case "openai" -> OpenAIChatModel.builder()
                     .apiKey(config.getApiKey())
                     .modelName(config.getModel())
-                    .temperature(config.getTemperature())
-                    .maxTokens(config.getMaxTokens())
-                    .timeout(timeout)
-                    .returnThinking(true)
+                    .baseUrl(config.getBaseUrl())
+                    .stream(false)
+                    .generateOptions(options)
                     .build();
             case "anthropic" -> AnthropicChatModel.builder()
-                    .httpClientBuilder(AnthropicResponseGuard.httpClientBuilder())
-                    // langchain4j 默认基址是 …/v1/，再拼 messages；不带 /v1 会打到 …/messages 导致网关 404
-                    .baseUrl(anthropicBaseUrl(config.getBaseUrl()))
                     .apiKey(config.getApiKey())
                     .modelName(config.getModel())
-                    .temperature(config.getTemperature())
-                    .maxTokens(config.getMaxTokens())
-                    .timeout(timeout)
-                    .returnThinking(true)
+                    .baseUrl(anthropicBaseUrl(config.getBaseUrl()))
+                    .stream(false)
+                    .defaultOptions(options)
                     .build();
-            default -> throw new IllegalStateException("不支持的大模型协议: " + config.getProtocol() + "，可选 openai、anthropic");
+            default -> throw new IllegalStateException(
+                    "不支持的大模型协议: " + config.getProtocol() + "，可选 dashscope、openai、anthropic");
         };
     }
 
+    private static String resolveDashScopeKey(FederationProperties.Llm config) {
+        String key = config.getApiKey();
+        if (key == null || key.isBlank()) {
+            key = System.getenv("DASHSCOPE_API_KEY");
+        }
+        return key == null ? "" : key.trim();
+    }
+
     /**
-     * 归一成 langchain4j Anthropic 客户端期望的基址：以 {@code /v1/} 结尾。
+     * Anthropic 兼容网关基址：以 {@code /v1/} 结尾。
      * 用户常填 {@code …/anthropic} 或官方 {@code https://api.anthropic.com}。
      */
     static String anthropicBaseUrl(String baseUrl) {

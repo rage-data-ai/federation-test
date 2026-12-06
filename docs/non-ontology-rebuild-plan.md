@@ -205,7 +205,7 @@ POST /api/v1/ask   SSE
 
 | 任务 | 做法 |
 | --- | --- |
-| LangChain4j | 问数路径零引用后：若 `LlmClient` 仍用其 OpenAI/Anthropic 客户端，**保留最小依赖作逃生舱**；否则从 pom 移除 AiServices 相关 |
+| LangChain4j | **已移除**：`LlmClient` 改用 AgentScope OpenAI/Anthropic/DashScope 客户端；pom 无 langchain4j |
 | 配置默认 | `protocol=dashscope`、`model=qwen-plus`（已基本如此）；文档写明逃生舱用法 |
 | 健康检查 | `/llm/test` 对 DashScope 可用；AgentScope ping 与控制台「模型」一致 |
 
@@ -237,7 +237,7 @@ POST /api/v1/ask   SSE
 - [x] 默认 compose 无强依赖 Milvus（`--profile milvus`）  
 - [x] 文档与代码叙事一致  
 - [x] P3 NL 经同一 DashScope（LlmClient）+ SparqlGuard，失败回落模板  
-- [x] pom 保留 LangChain4j 作 LlmClient 逃生舱；README 写明主路径 DashScope  
+- [x] pom 无 LangChain4j；`LlmClient` 全 AgentScope；README 写明协议 
 
 交付：本实现 PR（瘦身）。
 

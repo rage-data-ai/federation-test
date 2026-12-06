@@ -450,8 +450,8 @@ public class FederationProperties {
     }
 
     public static class Llm {
-        /** openai 或 anthropic */
-        private String protocol = "openai";
+        /** dashscope（默认问数）/ openai / anthropic；均由 AgentScope 客户端实现 */
+        private String protocol = "dashscope";
         private String baseUrl = "";
         private String apiKey = "";
         private String model = "";
@@ -460,7 +460,14 @@ public class FederationProperties {
         private int timeoutSeconds = 180;
 
         public boolean isConfigured() {
-            return !baseUrl.isBlank() && !model.isBlank();
+            if (model.isBlank()) {
+                return false;
+            }
+            // DashScope 可用官方默认端点，不必填 baseUrl
+            if ("dashscope".equalsIgnoreCase(protocol)) {
+                return true;
+            }
+            return !baseUrl.isBlank();
         }
 
         public String getProtocol() {

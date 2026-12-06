@@ -1,21 +1,10 @@
 package com.cmcc.cmdevops.security.federation.llm;
 
-import java.time.Duration;
-import java.util.Objects;
-import java.util.ServiceLoader;
-
 import javax.net.ssl.SSLHandshakeException;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import dev.langchain4j.http.client.HttpClient;
-import dev.langchain4j.http.client.HttpClientBuilder;
-import dev.langchain4j.http.client.HttpClientBuilderFactory;
-import dev.langchain4j.http.client.HttpRequest;
-import dev.langchain4j.http.client.SuccessfulHttpResponse;
-import dev.langchain4j.http.client.sse.ServerSentEventListener;
-import dev.langchain4j.http.client.sse.ServerSentEventParser;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -23,8 +12,7 @@ import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * Anthropic 客户端在响应没有 content 数组时会直接对 null 调用 stream()。
- * 这里在解析前把常见的不兼容响应改成明确错误，或补成可解析的 content 数组。
+ * Anthropic / 兼容网关响应纠错与错误解释（纯 JSON，不依赖 LangChain4j HTTP 客户端）。
  * 智谱 / Venus 网关的思考模型常返回 content=null，只把正文放在 thinking 字段。
  */
 final class AnthropicResponseGuard {
@@ -33,10 +21,6 @@ final class AnthropicResponseGuard {
     private static final ObjectMapper JSON = new ObjectMapper();
 
     private AnthropicResponseGuard() {
-    }
-
-    static HttpClientBuilder httpClientBuilder() {
-        return new GuardedClientBuilder();
     }
 
     static String normalize(String body) {
@@ -223,69 +207,5 @@ final class AnthropicResponseGuard {
             return msg;
         }
         return null;
-    }
-
-    private static final class GuardedClientBuilder implements HttpClientBuilder {
-
-        private HttpClientBuilder delegate = ServiceLoader.load(HttpClientBuilderFactory.class)
-                .findFirst()
-                .orElseThrow(() -> new IllegalStateException("没有可用的 HTTP 客户端"))
-                .create();
-
-        @Override
-        public Duration connectTimeout() {
-            return delegate.connectTimeout();
-        }
-
-        @Override
-        public HttpClientBuilder connectTimeout(Duration timeout) {
-            delegate = Objects.requireNonNull(delegate.connectTimeout(timeout), "connectTimeout");
-            return this;
-        }
-
-        @Override
-        public Duration readTimeout() {
-            return delegate.readTimeout();
-        }
-
-        @Override
-        public HttpClientBuilder readTimeout(Duration timeout) {
-            delegate = Objects.requireNonNull(delegate.readTimeout(timeout), "readTimeout");
-            return this;
-        }
-
-        @Override
-        public HttpClient build() {
-            return new GuardedClient(delegate.build());
-        }
-    }
-
-    private static final class GuardedClient implements HttpClient {
-
-        private final HttpClient delegate;
-
-        private GuardedClient(HttpClient delegate) {
-            this.delegate = delegate;
-        }
-
-        @Override
-        public SuccessfulHttpResponse execute(HttpRequest request) {
-            SuccessfulHttpResponse response = delegate.execute(request);
-            String body = response.body();
-            String normalized = normalize(body);
-            if (normalized.equals(body)) {
-                return response;
-            }
-            return SuccessfulHttpResponse.builder()
-                    .statusCode(response.statusCode())
-                    .headers(response.headers())
-                    .body(normalized)
-                    .build();
-        }
-
-        @Override
-        public void execute(HttpRequest request, ServerSentEventParser parser, ServerSentEventListener listener) {
-            delegate.execute(request, parser, listener);
-        }
     }
 }

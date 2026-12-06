@@ -219,7 +219,7 @@ public class AskPromptService {
         String body = open.stream()
                 .map(item -> "- [" + item.userName() + "] " + item.content())
                 .collect(Collectors.joining("\n"));
-        String draft = llm.model().chat(PROPOSAL_PROMPT + "\n\n开放建议：\n" + body);
+        String draft = llm.complete(PROPOSAL_PROMPT, "开放建议：\n" + body);
         if (draft == null || draft.isBlank()) {
             throw new IllegalStateException("模型未返回提示词草稿");
         }
