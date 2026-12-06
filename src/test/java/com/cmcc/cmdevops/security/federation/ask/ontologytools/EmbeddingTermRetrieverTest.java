@@ -20,15 +20,24 @@ class EmbeddingTermRetrieverTest {
     }
 
     @Test
-    void retrievesNearNeighborTerms() {
+    void retrievesNearNeighborTermsWithExplicitEmbedder() {
         List<Term> lexicon = List.of(
                 new Term("Alert", "concept", "告警", "告警", "告警", "label", 1.0),
                 new Term("Asset", "concept", "资产", "资产", "资产", "label", 0.9),
                 new Term("HighRiskAlert", "defined", "高危告警", "高危告警", "高危告警", "label", 0.95));
 
-        List<Match> hits = EmbeddingTermRetriever.retrieve("高危告警有多少", lexicon, 5);
+        List<Match> hits =
+                EmbeddingTermRetriever.retrieve("高危告警有多少", lexicon, new HashingTermEmbedder(), 5);
 
         assertTrue(hits.stream().anyMatch(m -> m.entity().equals("HighRiskAlert")));
         assertTrue(hits.get(0).source().startsWith("embed:"));
+    }
+
+    @Test
+    void withoutEmbedderReturnsEmpty() {
+        List<Term> lexicon = List.of(
+                new Term("Alert", "concept", "告警", "告警", "告警", "label", 1.0));
+        assertTrue(EmbeddingTermRetriever.retrieve("告警", lexicon, 5).isEmpty());
+        assertTrue(EmbeddingTermRetriever.retrieve("告警", lexicon, null, 5).isEmpty());
     }
 }

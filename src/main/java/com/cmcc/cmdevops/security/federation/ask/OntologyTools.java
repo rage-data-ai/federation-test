@@ -63,7 +63,7 @@ public class OntologyTools {
     }
 
     OntologyTools(OntologyRepository repository, OntologyQueryService queryService, int maxDepth) {
-        this(repository, queryService, maxDepth, new HashingTermEmbedder(), (OntologyEmbeddingStore) null, null);
+        this(repository, queryService, maxDepth, null, (OntologyEmbeddingStore) null, null);
     }
 
     OntologyTools(OntologyRepository repository, OntologyQueryService queryService, int maxDepth, TermEmbedder embedder) {
@@ -108,12 +108,20 @@ public class OntologyTools {
                 new BusinessContextBuilder(repository, pathFinder, views, embedder, embeddingStore, pgvector);
     }
 
+    /**
+     * 未配置嵌入 endpoint 时返回 {@code null}（禁止本地哈希冒充语义向量）。
+     * 已配置时使用 HTTP 嵌入，失败直接抛错，不回退哈希。
+     */
     public static TermEmbedder termEmbedderOf(FederationProperties properties) {
         String endpoint = properties.getAsk().getEmbedEndpoint();
         if (endpoint == null || endpoint.isBlank()) {
-            return new HashingTermEmbedder();
+            return null;
         }
-        return new HttpTermEmbedder(endpoint, properties.getAsk().getEmbedApiKey(), properties.getAsk().getEmbedModel());
+        return new HttpTermEmbedder(
+                endpoint,
+                properties.getAsk().getEmbedApiKey(),
+                properties.getAsk().getEmbedModel(),
+                false);
     }
 
     public static Path embedCacheDirOf(FederationProperties properties) {
@@ -150,9 +158,19 @@ public class OntologyTools {
                 score = term.quality() * 0.35;
             } else {
                 TermEmbedder embedder = contextBuilder.termEmbedder();
-                double embedSim = HashingTermEmbedder.cosine(embedder.embed(needle), embedder.embed(term.text()));
-                if (embedSim >= 0.45) {
-                    score = term.quality() * (0.35 + 0.45 * embedSim);
+                if (embedder != null) {
+                    double embedSim =
+                            HashingTermEmbedder.cosine(embedder.embed(needle), embedder.embed(term.text()));
+                    if (embedSim >= 0.45) {
+                        score = term.quality() * (0.35 + 0.45 * embedSim);
+                    } else {
+                        double sim = NgramTermRetriever.cosine(
+                                NgramTermRetriever.grams(needle), NgramTermRetriever.grams(term.text()));
+                        if (sim < 0.55) {
+                            continue;
+                        }
+                        score = term.quality() * (0.3 + 0.4 * sim);
+                    }
                 } else {
                     double sim = NgramTermRetriever.cosine(
                             NgramTermRetriever.grams(needle), NgramTermRetriever.grams(term.text()));

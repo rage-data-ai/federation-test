@@ -577,7 +577,7 @@ public class FederationProperties {
         private String pgvectorUrl = "";
         private String pgvectorUsername = "";
         private String pgvectorPassword = "";
-        /** pgvector 列维度；默认对齐 {@code HashingTermEmbedder.DEFAULT_DIM}。 */
+        /** pgvector 列维度；须与真实嵌入模型维度一致（默认 256，仅作占位）。 */
         private int pgvectorDimensions = 256;
         /**
          * ANN 索引：{@code none}/{@code exact}（精确扫描）、{@code ivfflat}、{@code hnsw}（默认）。

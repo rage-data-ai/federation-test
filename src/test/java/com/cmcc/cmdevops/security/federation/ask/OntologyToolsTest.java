@@ -1,6 +1,7 @@
 package com.cmcc.cmdevops.security.federation.ask;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
@@ -15,6 +16,9 @@ import com.cmcc.cmdevops.security.federation.ask.OntologyTools.ConceptView;
 import com.cmcc.cmdevops.security.federation.ask.OntologyTools.DefinedView;
 import com.cmcc.cmdevops.security.federation.ask.OntologyTools.EntityHit;
 import com.cmcc.cmdevops.security.federation.ask.OntologyTools.JoinPath;
+import com.cmcc.cmdevops.security.federation.ask.ontologytools.HttpTermEmbedder;
+import com.cmcc.cmdevops.security.federation.ask.ontologytools.TermEmbedder;
+import com.cmcc.cmdevops.security.federation.config.FederationProperties;
 import com.cmcc.cmdevops.security.federation.ontology.OntologyFixtures;
 import com.cmcc.cmdevops.security.federation.ontology.OntologyModel.Attribute;
 import com.cmcc.cmdevops.security.federation.ontology.OntologyModel.Code;
@@ -156,5 +160,21 @@ class OntologyToolsTest {
         assertEquals("Alert", hits.get(0).name());
         assertEquals(1.0, hits.get(0).score());
         assertTrue(hits.stream().anyMatch(hit -> hit.name().equals("HighRiskAlert") && hit.score() < 1.0));
+    }
+
+    @Test
+    void termEmbedderOfReturnsNullWithoutEndpoint() {
+        FederationProperties props = new FederationProperties();
+        assertNull(OntologyTools.termEmbedderOf(props));
+    }
+
+    @Test
+    void termEmbedderOfUsesHttpWithoutHashFallback() {
+        FederationProperties props = new FederationProperties();
+        props.getAsk().setEmbedEndpoint("https://example.test/v1");
+        props.getAsk().setEmbedModel("embedding-3");
+        TermEmbedder embedder = OntologyTools.termEmbedderOf(props);
+        assertTrue(embedder instanceof HttpTermEmbedder);
+        assertEquals("http", embedder.name());
     }
 }

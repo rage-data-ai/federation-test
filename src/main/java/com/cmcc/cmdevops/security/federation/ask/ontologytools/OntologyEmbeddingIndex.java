@@ -57,10 +57,10 @@ public final class OntologyEmbeddingIndex {
     }
 
     public List<Match> retrieve(String question, TermEmbedder embedder, int limit) {
-        if (question == null || question.isBlank() || entries.isEmpty()) {
+        if (embedder == null || question == null || question.isBlank() || entries.isEmpty()) {
             return List.of();
         }
-        TermEmbedder engine = embedder == null ? new HashingTermEmbedder() : embedder;
+        TermEmbedder engine = embedder;
         float[] query = engine.embed(question);
         String source = "embed:" + embedderName;
         Map<String, Match> best = new LinkedHashMap<>();
@@ -85,7 +85,10 @@ public final class OntologyEmbeddingIndex {
     }
 
     public static OntologyEmbeddingIndex build(List<Term> lexicon, TermEmbedder embedder, OntologyEmbeddingStore store) {
-        TermEmbedder engine = embedder == null ? new HashingTermEmbedder() : embedder;
+        if (embedder == null) {
+            return new OntologyEmbeddingIndex("unconfigured", "none", List.of());
+        }
+        TermEmbedder engine = embedder;
         String fingerprint = fingerprint(lexicon, engine.name());
         OntologyEmbeddingIndex cached = MEMORY.get(fingerprint);
         if (cached != null) {
@@ -112,7 +115,10 @@ public final class OntologyEmbeddingIndex {
      * 本体变更后默认走这条路径：语义索引必存，不设 enable 开关。
      */
     public static OntologyEmbeddingIndex rebuild(List<Term> lexicon, TermEmbedder embedder, OntologyEmbeddingStore store) {
-        TermEmbedder engine = embedder == null ? new HashingTermEmbedder() : embedder;
+        if (embedder == null) {
+            return new OntologyEmbeddingIndex("unconfigured", "none", List.of());
+        }
+        TermEmbedder engine = embedder;
         String fingerprint = fingerprint(lexicon, engine.name());
         OntologyEmbeddingIndex built = materialize(lexicon, engine, fingerprint);
         if (store != null) {

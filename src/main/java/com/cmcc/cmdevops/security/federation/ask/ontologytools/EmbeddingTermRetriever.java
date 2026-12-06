@@ -8,16 +8,15 @@ import com.cmcc.cmdevops.security.federation.ask.ontologytools.BusinessContextBu
 
 /**
  * 基于 {@link TermEmbedder} + {@link OntologyEmbeddingIndex} 的术语向量召回。
+ * {@code embedder == null}（未配 endpoint）时返回空列表，禁止哈希假召回。
  */
 public final class EmbeddingTermRetriever {
-
-    private static final TermEmbedder DEFAULT = new HashingTermEmbedder();
 
     private EmbeddingTermRetriever() {
     }
 
     public static List<Match> retrieve(String question, List<Term> lexicon, int limit) {
-        return retrieve(question, lexicon, DEFAULT, (OntologyEmbeddingStore) null, limit);
+        return List.of();
     }
 
     public static List<Match> retrieve(String question, List<Term> lexicon, TermEmbedder embedder, int limit) {
@@ -32,7 +31,7 @@ public final class EmbeddingTermRetriever {
 
     public static List<Match> retrieve(
             String question, List<Term> lexicon, TermEmbedder embedder, OntologyEmbeddingStore store, int limit) {
-        if (question == null || question.isBlank() || lexicon == null || lexicon.isEmpty()) {
+        if (embedder == null || question == null || question.isBlank() || lexicon == null || lexicon.isEmpty()) {
             return List.of();
         }
         OntologyEmbeddingIndex index = OntologyEmbeddingIndex.build(lexicon, embedder, store);

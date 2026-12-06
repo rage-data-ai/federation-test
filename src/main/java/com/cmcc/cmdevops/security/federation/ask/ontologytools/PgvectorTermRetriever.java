@@ -126,12 +126,12 @@ public final class PgvectorTermRetriever implements AutoCloseable {
         return activeIndex.get();
     }
 
-    /** 本体变更后强制重写向量行（失败仅打日志，不阻断主路径）。 */
+    /** 本体变更后强制重写向量行（失败仅打日志，不阻断主路径）。未配 embedder 时跳过。 */
     public void upsert(List<Term> lexicon, TermEmbedder embedder) {
-        if (!enabled || lexicon == null || lexicon.isEmpty()) {
+        if (!enabled || embedder == null || lexicon == null || lexicon.isEmpty()) {
             return;
         }
-        TermEmbedder engine = embedder == null ? new HashingTermEmbedder(dimensions) : embedder;
+        TermEmbedder engine = embedder;
         String fingerprint = OntologyEmbeddingIndex.fingerprint(lexicon, engine.name());
         synced.remove(fingerprint);
         try {
@@ -144,10 +144,15 @@ public final class PgvectorTermRetriever implements AutoCloseable {
     }
 
     public List<Match> retrieve(String question, List<Term> lexicon, TermEmbedder embedder, int limit) {
-        if (!enabled || question == null || question.isBlank() || lexicon == null || lexicon.isEmpty()) {
+        if (!enabled
+                || embedder == null
+                || question == null
+                || question.isBlank()
+                || lexicon == null
+                || lexicon.isEmpty()) {
             return List.of();
         }
-        TermEmbedder engine = embedder == null ? new HashingTermEmbedder(dimensions) : embedder;
+        TermEmbedder engine = embedder;
         String fingerprint = OntologyEmbeddingIndex.fingerprint(lexicon, engine.name());
         try {
             int rows = syncIfNeeded(fingerprint, lexicon, engine);

@@ -115,7 +115,7 @@ Milvus 为单机嵌入式 etcd + 本地存储（`docker/milvus/`），不另起 
 | `demo` | `FEDERATION_DEMO_TOKEN` | `QUERY,ADMIN` |
 | `reader` | `FEDERATION_READER_TOKEN` | `QUERY`（只读查询/问数） |
 
-首次使用在控制台配置管理员，或用 `FEDERATION_ADMIN_USER` / `FEDERATION_ADMIN_PASSWORD` 在启动时创建；会话有效期 `FEDERATION_SESSION_TTL_HOURS`（默认 24）。写入数据源、元数据、本体、模型配置需要 `ADMIN`。可选 `OTEL_EXPORTER_OTLP_ENDPOINT` 导出 tracing。多实例吊销可配 `FEDERATION_SECURITY_REVOCATION_REDIS_URI`（或 `federation.security.revocation-redis-uri`）。问数术语嵌入可配 `FEDERATION_ASK_EMBED_ENDPOINT` / `FEDERATION_ASK_EMBED_API_KEY` / `FEDERATION_ASK_EMBED_MODEL`（OpenAI 兼容，含 NVIDIA NIM）；未配置时用本地哈希嵌入。术语向量默认 `FEDERATION_ASK_EMBED_STORE=both`（联邦库 + 落盘）。可选 pgvector：`FEDERATION_ASK_PGVECTOR_URL`、`FEDERATION_ASK_PGVECTOR_INDEX`（`hnsw`/`ivfflat`/`none`）。API 文档：`/swagger-ui.html`、`/v3/api-docs`。嵌入策略见 [`docs/adr/0001-term-embedding.md`](docs/adr/0001-term-embedding.md)；人工 AT 清单见 [`docs/a11y-checklist.md`](docs/a11y-checklist.md)。
+首次使用在控制台配置管理员，或用 `FEDERATION_ADMIN_USER` / `FEDERATION_ADMIN_PASSWORD` 在启动时创建；会话有效期 `FEDERATION_SESSION_TTL_HOURS`（默认 24）。写入数据源、元数据、本体、模型配置需要 `ADMIN`。可选 `OTEL_EXPORTER_OTLP_ENDPOINT` 导出 tracing。多实例吊销可配 `FEDERATION_SECURITY_REVOCATION_REDIS_URI`（或 `federation.security.revocation-redis-uri`）。问数术语嵌入可配 `FEDERATION_ASK_EMBED_ENDPOINT` / `FEDERATION_ASK_EMBED_API_KEY` / `FEDERATION_ASK_EMBED_MODEL`（OpenAI 兼容，含 NVIDIA NIM）；未配置时不做语义嵌入（禁止本地哈希）。术语向量默认 `FEDERATION_ASK_EMBED_STORE=both`（联邦库 + 落盘）。可选 pgvector：`FEDERATION_ASK_PGVECTOR_URL`、`FEDERATION_ASK_PGVECTOR_INDEX`（`hnsw`/`ivfflat`/`none`）。API 文档：`/swagger-ui.html`、`/v3/api-docs`。嵌入策略见 [`docs/adr/0001-term-embedding.md`](docs/adr/0001-term-embedding.md)；人工 AT 清单见 [`docs/a11y-checklist.md`](docs/a11y-checklist.md)。
 
 ## 示例
 
@@ -175,7 +175,7 @@ SQL 以 `EXPLAIN` 开头时，前缀会原样下发给引擎。`/explain` 只返
 | `FEDERATION_SESSION_TTL_HOURS` | 本地账号会话有效期（小时，默认 24） |
 | `LLM_*` | 大模型初始值（也可在控制台写入 `fed_llm`） |
 | `MILVUS_URI` | 默认 `http://127.0.0.1:19530`；知识库与 SQL `vector_search` 走 Milvus。设空可关（仅单测） |
-| `FEDERATION_ASK_EMBED_ENDPOINT` | 知识/术语嵌入（OpenAI 兼容）；默认启用 Milvus 时必填，失败不回退哈希 |
+| `FEDERATION_ASK_EMBED_ENDPOINT` | 知识/术语嵌入（OpenAI 兼容）；未配置禁止本地哈希；HTTP 失败亦不回退哈希 |
 
 - Trino catalog 文件目录：`federation.trino.catalog-dir`（默认 `docker/trino/catalog`）。
 - Doris 走 MySQL 协议直连（默认端口 `9030`）。

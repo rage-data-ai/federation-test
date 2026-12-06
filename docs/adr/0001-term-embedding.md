@@ -2,23 +2,24 @@
 
 ## 状态
 
-已采纳（2026-11-14 Asia/Shanghai）
+已采纳（2026-11-14 Asia/Shanghai）；修订（2026-12-07 Asia/Shanghai）：禁止未配 endpoint 时使用本地哈希。
 
 ## 背景
 
-NVIDIA Auto Ontology 用 NIM embeddings + pgvector 做术语召回。本网关需在无强制外部向量库时仍具备可用的语义召回，并允许生产接入 NIM。
+NVIDIA Auto Ontology 用 NIM embeddings + pgvector 做术语召回。本网关需在配置真实嵌入服务后具备语义召回，并允许生产接入 NIM / 智谱等 OpenAI 兼容接口。
 
 ## 决策
 
-1. `TermEmbedder` 可插拔：默认 `HashingTermEmbedder`；配置 `federation.ask.embed-endpoint` 后用 `HttpTermEmbedder`（OpenAI 兼容，含 NIM）。
-2. `OntologyEmbeddingStore` 可插拔：`file` / `jdbc` / `both`（默认 `both`）。`OntologyEmbeddingIndex` 按词表指纹缓存（内存 → JDBC `fed_ontology_embedding` → 落盘），避免每次问数全量重嵌。
-3. **默认必存、无开关**：对齐 Stardog Voicebox 的「schema label/comment 进向量索引」意图，但不引入 `voicebox.enabled` / `search.semantic.enabled`。本体 CRUD 后发布 `OntologyMutatedEvent`，`OntologyEmbeddingIndexer` 强制 `rebuild` 持久化 label/comment/alias 向量。
-4. 可选 `federation.ask.pgvector-url`：仅 ANN 加速（`<=>`）。URL 空或连接失败时自动 disabled，回退默认 JDBC/落盘索引，不硬依赖外部 Postgres。
-5. 可选 ANN：`federation.ask.pgvector-index`=`hnsw`（默认）/`ivfflat`/`none`；建索引失败降级精确扫描。
-6. 召回顺序：字面命中 → **pgvector（若启用）** → 嵌入索引 → n-gram → 编辑距离（searchEntities）。
+1. `TermEmbedder` 可插拔：配置 `federation.ask.embed-endpoint` 后用 `HttpTermEmbedder`（OpenAI 兼容，含 NIM）。**未配置 endpoint 时返回 `null`，禁止静默使用 `HashingTermEmbedder`。**
+2. `HashingTermEmbedder` 仅保留作单测/显式注入工具；生产路径（`OntologyTools.termEmbedderOf`、`AskEmbedSettings`、`KnowledgeVectorIndex`、`OntologyEmbeddingIndexer`、`PgvectorTermRetriever`）均不得在缺 endpoint 时回退哈希。
+3. `HttpTermEmbedder` 默认 `allowFallback=false`：HTTP 失败直接抛错，不污染向量库。
+4. `OntologyEmbeddingStore` 可插拔：`file` / `jdbc` / `both`（默认 `both`）。`OntologyEmbeddingIndex` 按词表指纹缓存（内存 → JDBC `fed_ontology_embedding` → 落盘）；无 embedder 时索引为空。
+5. **有 endpoint 才重建**：本体 CRUD 后发布 `OntologyMutatedEvent`，`OntologyEmbeddingIndexer` 在 embedder 非空时 `rebuild`；否则打 warn 并跳过。
+6. 可选 `federation.ask.pgvector-url`：仅 ANN 加速（`<=>`）。URL 空或连接失败时自动 disabled；`embedder == null` 时 upsert/retrieve 为空操作。
+7. 召回顺序：字面命中 → **pgvector（若启用且有 embedder）** → 嵌入索引 → n-gram → 编辑距离（searchEntities）。无 embedder 时仅字面 + n-gram。
 
 ## 后果
 
-- 默认零外部向量库即可语义软召回；联邦库可用时跨实例共享索引（对齐 Auto Ontology 持久术语索引）。
-- 生产可挂真 pgvector；开发/CI 无 Postgres 时行为不变。
-- HTTP 失败自动回退哈希，问数不中断。
+- 未配嵌入 endpoint 时问数仍可用字面/n-gram 召回，但**不会**用哈希假装语义向量。
+- 生产必须配置真实嵌入服务才能启用语义检索与知识库稠密向量。
+- `HashingTermEmbedder` 仍可用于离线单测（显式 `new HashingTermEmbedder()`）。
