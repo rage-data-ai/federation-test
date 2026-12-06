@@ -3,9 +3,7 @@ package com.cmcc.cmdevops.security.federation.engine;
 import javax.sql.DataSource;
 
 import org.springframework.beans.factory.annotation.Qualifier;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
-import org.springframework.web.server.ResponseStatusException;
 
 import com.cmcc.cmdevops.security.federation.config.FederationProperties;
 import com.cmcc.cmdevops.security.federation.model.EngineType;
@@ -42,9 +40,6 @@ public class QueryExecutor {
     }
 
     public QueryResponse.ResultSetData execute(RoutePlan plan) {
-        if (plan.engine() == EngineType.SPARK) {
-            throw new ResponseStatusException(HttpStatus.NOT_IMPLEMENTED, "Spark 引擎尚未接入");
-        }
         if (plan.engine() == EngineType.DIRECT) {
             DataSource dataSource = catalogDataSources.get(plan.directCatalog());
             if (dataSource == null) {

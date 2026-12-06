@@ -322,9 +322,6 @@ test.describe('console smoke', () => {
     await expect(item).toContainText('去向：本体')
     await expect(item).toContainText('root 答复：已改派生概念')
 
-    await views.getByRole('button', { name: '提示词' }).click()
-    await expect(page.getByRole('form', { name: '新增提示词' })).toBeVisible()
-
     const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze()
     const blocking = results.violations.filter((v) => v.impact === 'critical' || v.impact === 'serious')
     expect(blocking, JSON.stringify(blocking, null, 2)).toEqual([])

@@ -17,9 +17,7 @@ import {
   type OntologyVersionInfo
 } from './api'
 import OntologyGraph from './OntologyGraph.vue'
-import DraftDialog from './components/ontology/DraftDialog.vue'
 import { useFocusTrap } from './composables/useFocusTrap'
-import { qualified, useOntologyDraft } from './composables/useOntologyDraft'
 import { KINDS, OPERATORS, useOntologyEditor, type KindKey } from './composables/useOntologyEditor'
 import type { CatalogRecord, LlmConfig, MetadataTable, OntologyBundle, OntologyEntity } from './types'
 import { emptyOntology, errMessage } from './types'
@@ -83,6 +81,10 @@ type SubjectTab = { name: string; label: string; count: number }
 type RenameState = { from: string; to: string; error: string }
 
 const tables = ref<MetadataTable[]>([])
+
+function qualified(table: Pick<MetadataTable, 'catalog' | 'schema' | 'table'>): string {
+  return `${table.catalog}.${table.schema}.${table.table}`
+}
 const catalogs = ref<CatalogRecord[]>([])
 
 const openLlmSettings = inject<() => void>('openLlmSettings', () => {})
@@ -220,36 +222,6 @@ async function load() {
   }
 }
 
-const {
-  showDraft,
-  draftTables,
-  draftQuery,
-  draftNote,
-  draftSubject,
-  drafting,
-  draftResult,
-  draftError,
-  draftStep,
-  draftDetail,
-  draftLog,
-  draftElapsed,
-  draftable,
-  draftCandidates,
-  openDraft,
-  toggleDraftTable,
-  draftReached,
-  runDraft,
-  finishDraft,
-  takenElsewhere
-} = useOntologyDraft({
-  tables,
-  catalogs,
-  everything,
-  subject,
-  subjects,
-  load,
-  fresh
-})
 
 watch(
   subjects,
@@ -959,7 +931,7 @@ function ensureConditions() {
       <option v-for="name in subjectNames" :key="name" :value="name" />
     </datalist>
     <datalist id="onto-tables">
-      <option v-for="t in draftable" :key="qualified(t)" :value="qualified(t)" />
+      <option v-for="t in tables" :key="qualified(t)" :value="qualified(t)" />
     </datalist>
     </div>
 
@@ -1003,32 +975,6 @@ function ensureConditions() {
       </form>
     </div>
 
-    <DraftDialog
-      :show="showDraft"
-      :drafting="drafting"
-      :draft-reached="draftReached"
-      :draft-subject="draftSubject"
-      :draft-query="draftQuery"
-      :draft-note="draftNote"
-      :draft-tables="draftTables"
-      :draft-candidates="draftCandidates"
-      :draft-log="draftLog"
-      :draft-error="draftError"
-      :draft-result="draftResult"
-      :draft-step="draftStep"
-      :draft-detail="draftDetail"
-      :draft-elapsed="draftElapsed"
-      :taken-elsewhere="takenElsewhere"
-      :unassigned-label="UNASSIGNED"
-      @close="showDraft = false"
-      @update:draft-subject="draftSubject = $event"
-      @update:draft-query="draftQuery = $event"
-      @update:draft-note="draftNote = $event"
-      @toggle-table="toggleDraftTable"
-      @reselect="openDraft"
-      @finish="finishDraft"
-      @run="runDraft"
-    />
 
     <div v-if="healthOpen" class="mask" @click.self="healthOpen = false">
       <div

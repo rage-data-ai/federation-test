@@ -10,8 +10,6 @@ import java.util.regex.Pattern;
 import com.cmcc.cmdevops.security.federation.ask.AskListener;
 import com.cmcc.cmdevops.security.federation.ask.AskRequest;
 import com.cmcc.cmdevops.security.federation.ask.Turn;
-import com.cmcc.cmdevops.security.federation.ask.MetadataVerifier.MetadataReport;
-import com.cmcc.cmdevops.security.federation.ask.MetadataVerifier.TableInfo;
 import com.cmcc.cmdevops.security.federation.ask.OntologyTools.BusinessContext;
 import com.cmcc.cmdevops.security.federation.ask.OntologyTools.EntityHit;
 
@@ -86,21 +84,30 @@ public final class AskRunRecorder implements AskListener {
 
     private void capture(String event, Object data) {
         switch (event) {
-            case "ontology" -> {
-                if (data instanceof Map<?, ?> payload && payload.get("context") instanceof BusinessContext context) {
-                    evidence.put("entities", context.matches().stream().map(EntityHit::name).distinct().toList());
+            case "align", "ontology" -> {
+                if (data instanceof Map<?, ?> payload) {
+                    if (payload.get("context") instanceof BusinessContext context) {
+                        evidence.put("entities", context.matches().stream().map(EntityHit::name).distinct().toList());
+                    } else if (payload.get("hits") instanceof List<?> hits) {
+                        evidence.put("hits", hits);
+                    }
                 }
             }
-            case "metadata" -> {
-                if (data instanceof Map<?, ?> payload && payload.get("report") instanceof MetadataReport report) {
-                    evidence.put("tables", report.tables().stream().map(TableInfo::table).toList());
+            case "tbox" -> {
+                if (data instanceof Map<?, ?> payload) {
+                    copy(payload, "concepts");
+                    copy(payload, "sparql");
                 }
             }
             case "sql" -> sqls.add(data);
             case "answer" -> {
                 status = AskRun.ANSWERED;
                 if (data instanceof Map<?, ?> payload) {
-                    answer = text(payload.get("answer"));
+                    Object textAnswer = payload.get("answer");
+                    if (textAnswer == null) {
+                        textAnswer = payload.get("text");
+                    }
+                    answer = text(textAnswer);
                     sql = text(payload.get("sql"));
                     copy(payload, "caliber");
                     copy(payload, "steps");

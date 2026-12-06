@@ -38,9 +38,6 @@ public class QueryRouter {
         }
 
         EngineType forced = parseHint(engineHint);
-        if (forced == EngineType.SPARK) {
-            return new RoutePlan(EngineType.SPARK, null, catalogs, "用户指定 Spark（尚未接入）", sqlAfterRewrite);
-        }
         if (forced == EngineType.TRINO) {
             return new RoutePlan(EngineType.TRINO, null, catalogs, "用户指定 Trino", sqlAfterRewrite);
         }
@@ -104,7 +101,7 @@ public class QueryRouter {
         return switch (engineHint.trim().toLowerCase(Locale.ROOT)) {
             case "trino" -> EngineType.TRINO;
             case "direct" -> EngineType.DIRECT;
-            case "spark" -> EngineType.SPARK;
+            case "spark" -> throw new IllegalArgumentException("Spark 引擎已移除，请使用 trino 或 direct");
             case "gateway" -> EngineType.GATEWAY;
             default -> throw new IllegalArgumentException("不支持的 engine: " + engineHint);
         };

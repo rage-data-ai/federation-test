@@ -16,8 +16,6 @@ import javax.sql.DataSource;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.http.HttpStatus;
-import org.springframework.web.server.ResponseStatusException;
 
 import com.cmcc.cmdevops.security.federation.config.FederationProperties;
 import com.cmcc.cmdevops.security.federation.model.EngineType;
@@ -68,12 +66,6 @@ class QueryExecutorTest {
         assertTrue(error.getMessage().contains("直连数据源未就绪"));
     }
 
-    @Test
-    void sparkPlanNotImplemented() {
-        RoutePlan plan = new RoutePlan(EngineType.SPARK, null, Set.of(), "spark", "SELECT 1");
-        ResponseStatusException error = assertThrows(ResponseStatusException.class, () -> executor.execute(plan));
-        assertEquals(HttpStatus.NOT_IMPLEMENTED, error.getStatusCode());
-    }
 
     @Test
     void trinoPlanDelegatesToDefaultExecute() throws Exception {

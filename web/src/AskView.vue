@@ -3,7 +3,6 @@ import { computed, ref, watch } from 'vue'
 import AskAnswerClarify from './components/ask/AskAnswerClarify.vue'
 import AskFeedback from './components/ask/AskFeedback.vue'
 import AskHistory from './components/ask/AskHistory.vue'
-import AskPrompts from './components/ask/AskPrompts.vue'
 import AskSuggestions from './components/ask/AskSuggestions.vue'
 import {
   SAMPLES,
@@ -21,8 +20,7 @@ const { turns, draft, busy, scroller, send, stop, clearTurns, restoreConversatio
 
 const VIEWS = [
   { key: 'chat', label: '对话' },
-  { key: 'suggestions', label: '建议' },
-  { key: 'prompts', label: '提示词' }
+  { key: 'suggestions', label: '建议' }
 ] as const
 const view = ref<(typeof VIEWS)[number]['key']>('chat')
 const historyRevision = ref(0)
@@ -78,7 +76,6 @@ function onConversationDeleted(conversationId: string) {
       </div>
     </header>
     <AskSuggestions v-if="view === 'suggestions'" />
-    <AskPrompts v-else-if="view === 'prompts'" />
     <div v-show="view === 'chat'" class="chat-layout">
       <AskHistory
         :active-id="activeConversationId"
