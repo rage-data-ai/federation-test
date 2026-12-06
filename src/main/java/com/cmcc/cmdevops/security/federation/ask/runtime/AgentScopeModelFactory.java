@@ -1,5 +1,7 @@
 package com.cmcc.cmdevops.security.federation.ask.runtime;
 
+import java.util.Locale;
+
 import org.springframework.stereotype.Component;
 
 import com.cmcc.cmdevops.security.federation.config.FederationProperties;
@@ -7,10 +9,10 @@ import com.cmcc.cmdevops.security.federation.llm.LlmClient;
 import com.cmcc.cmdevops.security.federation.llm.LlmSettingsStore;
 
 import io.agentscope.core.model.Model;
-import io.agentscope.extensions.model.dashscope.DashScopeChatModel;
 
 /**
- * 从网关 LLM 配置构造 AgentScope DashScope 模型。未配置时 {@link #configured()} 为 false。
+ * 从网关「模型」配置构造 AgentScope 聊天模型（dashscope / openai / anthropic）。
+ * 与 {@link LlmClient} 共用同一套协议分支，避免问数路径写死 DashScope。
  */
 @Component
 public class AgentScopeModelFactory {
@@ -25,28 +27,30 @@ public class AgentScopeModelFactory {
 
     public boolean configured() {
         syncFromStore();
-        String key = apiKey();
+        String protocol = protocol();
         String model = modelName();
-        return key != null && !key.isBlank() && model != null && !model.isBlank();
+        if (model == null || model.isBlank()) {
+            return false;
+        }
+        if ("dashscope".equals(protocol)) {
+            String key = apiKey();
+            return key != null && !key.isBlank();
+        }
+        String key = config.getApiKey();
+        String base = config.getBaseUrl();
+        return key != null && !key.isBlank() && base != null && !base.isBlank();
     }
 
     public Model create() {
         if (!configured()) {
-            throw new IllegalStateException("未配置 DashScope：请在「模型」中填写 apiKey 与 model（如 qwen-plus），或设置 DASHSCOPE_API_KEY");
+            throw new IllegalStateException(
+                    "未配置大模型：请在「模型」中填写协议、apiKey、model（dashscope 可省略 baseUrl；openai/anthropic 需 baseUrl）");
         }
-        DashScopeChatModel.Builder builder = DashScopeChatModel.builder()
-                .apiKey(apiKey())
-                .modelName(modelName())
-                .stream(false);
-        String base = config.getBaseUrl();
-        if (base != null && !base.isBlank()) {
-            builder.baseUrl(base.trim());
-        }
-        return builder.build();
+        return LlmClient.build(config);
     }
 
     public String modelId() {
-        return "dashscope:" + modelName();
+        return protocol() + ":" + modelName();
     }
 
     private void syncFromStore() {
@@ -71,6 +75,14 @@ public class AgentScopeModelFactory {
         }
     }
 
+    private String protocol() {
+        String protocol = config.getProtocol();
+        if (protocol == null || protocol.isBlank()) {
+            return "dashscope";
+        }
+        return protocol.trim().toLowerCase(Locale.ROOT);
+    }
+
     private String apiKey() {
         String key = config.getApiKey();
         if (key == null || key.isBlank()) {
@@ -82,7 +94,7 @@ public class AgentScopeModelFactory {
     private String modelName() {
         String model = config.getModel();
         if (model == null || model.isBlank()) {
-            return "qwen-plus";
+            return "";
         }
         String trimmed = model.trim();
         if (trimmed.startsWith("dashscope:")) {

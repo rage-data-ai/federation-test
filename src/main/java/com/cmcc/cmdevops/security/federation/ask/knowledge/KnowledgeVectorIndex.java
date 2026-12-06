@@ -105,14 +105,20 @@ public class KnowledgeVectorIndex {
                     milvus == null ? "" : "已启用 Milvus，但");
             return;
         }
-        TermEmbedder next = embedSettings.requireEmbedderForMilvus();
-        this.embedder = next;
-        if (next == null) {
+        try {
+            TermEmbedder next = embedSettings.requireEmbedderForMilvus();
+            this.embedder = next;
+            if (next == null) {
+                this.dim = 0;
+                return;
+            }
+            this.dim = embedSettings.dim() > 0 ? embedSettings.dim() : dimOf(next.embed("dimension-probe"));
+            log.info("知识库嵌入已更新 embedder={} dim={}", embedderName(), dim);
+        } catch (RuntimeException e) {
+            this.embedder = null;
             this.dim = 0;
-            return;
+            log.warn("知识库嵌入探测失败，语义检索暂不可用: {}", e.toString());
         }
-        this.dim = embedSettings.dim() > 0 ? embedSettings.dim() : dimOf(next.embed("dimension-probe"));
-        log.info("知识库嵌入已更新 embedder={} dim={}", embedderName(), dim);
     }
 
     public int dim() {

@@ -22,11 +22,15 @@ export const STAGE_LABEL: Record<string, string> = {
   align: '对齐',
   tbox: 'TBox',
   ontology: '本体',
+  ontology_align: '本体对齐',
+  tbox_sparql: 'TBox SPARQL',
+  sql_scope: '映射表抽取',
   metadata: '元数据',
   insight: '分析',
   knowledge: '知识',
   agent: 'Agent',
-  sql: 'SQL'
+  sql: 'SQL',
+  tool: '工具'
 }
 export const SOURCE_LABEL: Record<string, string> = { ontology: '本体定义', inferred: '推断', user: '用户指定' }
 export const SQL_STATUS: Record<string, string> = { executed: '已执行', rejected: '校验拒绝', failed: '执行失败' }
@@ -34,6 +38,19 @@ export const SQL_STATUS: Record<string, string> = { executed: '已执行', rejec
 export type AskStage = {
   message?: string
   [key: string]: unknown
+}
+
+/** 单节点一次运行的详情（node_start / node_finish SSE）。 */
+export type AskNodeRun = {
+  nodeId: string
+  title: string
+  type: string
+  status: 'running' | 'ok' | 'error'
+  outcome?: string
+  durationMs?: number
+  error?: string
+  inputs: Record<string, unknown>
+  outputs: Record<string, unknown>
 }
 
 export type AskTurn = {
@@ -55,6 +72,8 @@ export type AskTurn = {
   filterChecks: Record<string, unknown>[]
   answer: Record<string, unknown> | null
   clarify: Record<string, unknown> | null
+  /** DAG 各步入参/出参证据。 */
+  nodeRuns: AskNodeRun[]
   error: string
   done: boolean
   showTrace: boolean
@@ -119,6 +138,7 @@ export function emptyTurn(question: string): AskTurn {
     filterChecks: [],
     answer: null,
     clarify: null,
+    nodeRuns: [],
     error: '',
     done: false,
     showTrace: true
@@ -165,6 +185,24 @@ export function turnFromRunView(view: AskRunView): AskTurn {
     const clarify = evidence.clarify
     turn.clarify = normalizeClarify(clarify)
   }
+  if (Array.isArray(evidence.nodeRuns)) {
+    turn.nodeRuns = evidence.nodeRuns.map((item) => {
+      const row = asRecord(item)
+      const outcome = typeof row.outcome === 'string' ? row.outcome : undefined
+      const error = typeof row.error === 'string' ? row.error : undefined
+      return {
+        nodeId: typeof row.nodeId === 'string' ? row.nodeId : '',
+        title: typeof row.title === 'string' ? row.title : String(row.nodeId ?? ''),
+        type: typeof row.type === 'string' ? row.type : '',
+        status: error || outcome === 'error' ? 'error' : 'ok',
+        outcome,
+        durationMs: typeof row.durationMs === 'number' ? row.durationMs : undefined,
+        error,
+        inputs: asRecord(row.inputs),
+        outputs: asRecord(row.outputs)
+      } satisfies AskNodeRun
+    })
+  }
   return turn
 }
 
@@ -201,21 +239,37 @@ function normalizeClarify(data: unknown): Record<string, unknown> {
     (typeof payload.question === 'string' && payload.question) ||
     '需要补充信息'
   const optionsRaw = payload.candidates ?? payload.options
-  const options = Array.isArray(optionsRaw)
-    ? optionsRaw
-        .map((item) => {
-          if (typeof item === 'string') {
-            return item
-          }
-          if (item && typeof item === 'object') {
-            const row = item as Record<string, unknown>
-            return String(row.labelZh || row.name || row.matchedText || JSON.stringify(item))
-          }
-          return String(item)
-        })
-        .filter(Boolean)
-    : []
-  return { ...payload, question, message: question, options, candidates: optionsRaw }
+  const options: string[] = []
+  const entities: string[] = []
+  if (Array.isArray(optionsRaw)) {
+    for (const item of optionsRaw) {
+      if (typeof item === 'string') {
+        const parsed = parseEntityOption(item)
+        options.push(item)
+        entities.push(parsed)
+        continue
+      }
+      if (item && typeof item === 'object') {
+        const row = item as Record<string, unknown>
+        const name = typeof row.name === 'string' ? row.name : ''
+        const label = String(row.labelZh || row.name || row.matchedText || JSON.stringify(item))
+        const kind = typeof row.kind === 'string' ? row.kind : ''
+        options.push(kind ? `${label} (${kind})` : label)
+        entities.push(name || parseEntityOption(label))
+      }
+    }
+  }
+  return { ...payload, question, message: question, options, entities, candidates: optionsRaw }
+}
+
+/** 从「ParserRule(concept:解析规则)」或纯实体名里取出本体实体 id。 */
+export function parseEntityOption(raw: string): string {
+  const text = raw.trim()
+  const matched = text.match(/^([A-Za-z_][\w]*)\s*\(/)
+  if (matched) {
+    return matched[1]
+  }
+  return text
 }
 
 function normalizeAnswer(payload: Record<string, unknown>): Record<string, unknown> {
@@ -314,6 +368,74 @@ export function applyEvent(turn: AskTurn, name: string, data: unknown): void {
     case 'clarify':
       turn.clarify = normalizeClarify(data)
       break
+    case 'node_start': {
+      const nodeId = typeof payload.nodeId === 'string' ? payload.nodeId : ''
+      if (!nodeId) {
+        break
+      }
+      const run: AskNodeRun = {
+        nodeId,
+        title: typeof payload.title === 'string' ? payload.title : nodeId,
+        type: typeof payload.type === 'string' ? payload.type : '',
+        status: 'running',
+        inputs: asRecord(payload.inputs),
+        outputs: {}
+      }
+      turn.nodeRuns = [...(turn.nodeRuns || []), run]
+      turn.stages.push({
+        message: typeof payload.title === 'string' ? `${payload.title}…` : `节点 ${nodeId}`
+      })
+      break
+    }
+    case 'node_finish': {
+      const nodeId = typeof payload.nodeId === 'string' ? payload.nodeId : ''
+      if (!nodeId) {
+        break
+      }
+      const outcome = typeof payload.outcome === 'string' ? payload.outcome : 'default'
+      const error = typeof payload.error === 'string' ? payload.error : undefined
+      const durationMs =
+        typeof payload.durationMs === 'number'
+          ? payload.durationMs
+          : typeof payload.durationMs === 'string'
+            ? Number(payload.durationMs)
+            : undefined
+      const outputs = asRecord(payload.outputs)
+      const inputs = asRecord(payload.inputs)
+      const runs = [...(turn.nodeRuns || [])]
+      const idx = [...runs]
+        .map((run, i) => ({ run, i }))
+        .reverse()
+        .find(({ run }) => run.nodeId === nodeId)?.i
+      if (idx != null && idx >= 0) {
+        runs[idx] = {
+          ...runs[idx],
+          status: error || outcome === 'error' ? 'error' : 'ok',
+          outcome,
+          error,
+          durationMs: Number.isFinite(durationMs) ? durationMs : runs[idx].durationMs,
+          inputs: Object.keys(inputs).length ? inputs : runs[idx].inputs,
+          outputs: Object.keys(outputs).length ? outputs : runs[idx].outputs
+        }
+        turn.nodeRuns = runs
+      } else {
+        turn.nodeRuns = [
+          ...(turn.nodeRuns || []),
+          {
+            nodeId,
+            title: typeof payload.title === 'string' ? payload.title : nodeId,
+            type: typeof payload.type === 'string' ? payload.type : '',
+            status: error || outcome === 'error' ? 'error' : 'ok',
+            outcome,
+            error,
+            durationMs: Number.isFinite(durationMs) ? durationMs : undefined,
+            inputs,
+            outputs
+          }
+        ]
+      }
+      break
+    }
     case 'error':
       turn.error = typeof payload.message === 'string' ? payload.message : String(payload.message ?? '')
       break
@@ -345,7 +467,8 @@ export function useAskStream(_appId?: Ref<string>) {
     scrollDown()
   }
 
-  async function send(text?: string) {
+  async function send(text?: string, selectedEntities?: string[]) {
+    const selected = (selectedEntities || []).map((item) => item.trim()).filter(Boolean)
     const question = (text ?? draft.value).trim()
     if (!question || busy.value) {
       return
@@ -353,13 +476,20 @@ export function useAskStream(_appId?: Ref<string>) {
     const prior = buildHistory(turns.value)
     const conversationId = turns.value.find((turn) => turn.conversationId)?.conversationId
     draft.value = ''
-    turns.value.push(emptyTurn(question))
+    const turnQuestion =
+      selected.length > 0 ? `${question}\n（已选本体：${selected.join('、')}）` : question
+    turns.value.push(emptyTurn(turnQuestion))
     const live = turns.value[turns.value.length - 1]
     busy.value = true
     controller = new AbortController()
     scrollDown()
     try {
-      const body: Record<string, unknown> = { question, history: prior, conversationId }
+      const body: Record<string, unknown> = {
+        question,
+        history: prior,
+        conversationId,
+        selectedEntities: selected
+      }
       await askStream(body, (name, data) => onEvent(live, name, data), controller.signal)
     } catch (e) {
       live.error = e instanceof Error ? e.message : String(e)
@@ -372,6 +502,25 @@ export function useAskStream(_appId?: Ref<string>) {
       }
       scrollDown()
     }
+  }
+
+  /** 消歧选项：保留原问题 + 选定实体，从本体阶段继续，而不是把选项当新问题重跑。 */
+  async function resolveClarify(option: string, optionIndex?: number) {
+    const last = [...turns.value].reverse().find((turn) => turn.clarify)
+    if (!last) {
+      await send(option)
+      return
+    }
+    const entities = Array.isArray(last.clarify?.entities)
+      ? (last.clarify.entities as unknown[]).map((item) => String(item))
+      : []
+    const picked =
+      optionIndex != null && optionIndex >= 0 && optionIndex < entities.length
+        ? entities[optionIndex]
+        : parseEntityOption(option)
+    // 原问题在 turn.question 里可能带「已选本体」后缀；取第一行
+    const original = last.question.split('\n')[0].trim()
+    await send(original || last.question, [picked])
   }
 
   function stop() {
@@ -407,6 +556,7 @@ export function useAskStream(_appId?: Ref<string>) {
     busy,
     scroller,
     send,
+    resolveClarify,
     stop,
     clearTurns,
     restoreConversation,

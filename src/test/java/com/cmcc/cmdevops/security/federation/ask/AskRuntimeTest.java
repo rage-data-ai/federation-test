@@ -26,13 +26,15 @@ import com.cmcc.cmdevops.security.federation.ask.runtime.AgentScopeModelFactory;
 import com.cmcc.cmdevops.security.federation.ask.runtime.AskRuntime;
 import com.cmcc.cmdevops.security.federation.config.FederationProperties;
 import com.cmcc.cmdevops.security.federation.llm.MemoryLlmSettingsStore;
+import com.cmcc.cmdevops.security.federation.metadata.ColumnSnapshot;
 import com.cmcc.cmdevops.security.federation.metadata.MetadataStore;
+import com.cmcc.cmdevops.security.federation.metadata.TableSnapshot;
 import com.cmcc.cmdevops.security.federation.ontology.OntologyFixtures;
 import com.cmcc.cmdevops.security.federation.ontology.OntologyQueryService;
 import com.cmcc.cmdevops.security.federation.ontology.OntologyRepository;
 import com.cmcc.cmdevops.security.federation.ontology.OntologyStore;
 import com.cmcc.cmdevops.security.federation.service.QueryService;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 
 class AskRuntimeTest {
 
@@ -59,7 +61,9 @@ class AskRuntimeTest {
             return null;
         }).when(feedbackStore).saveRun(any());
         MetadataStore metadataStore = mock(MetadataStore.class);
-        when(metadataStore.find(any())).thenReturn(Optional.empty());
+        when(metadataStore.find(any())).thenAnswer(inv -> Optional.of(snapshot(inv.getArgument(0))));
+        MetadataVerifier verifier = new MetadataVerifier(metadataStore::find, table -> {
+        });
         AskKnowledgeService knowledge = mock(AskKnowledgeService.class);
         when(knowledge.search(any(), anyInt())).thenReturn(List.of());
         AskPromptService prompts = mock(AskPromptService.class);
@@ -73,6 +77,7 @@ class AskRuntimeTest {
                 new ObjectMapper(),
                 feedbackStore,
                 metadataStore,
+                verifier,
                 knowledge,
                 prompts);
     }
@@ -83,12 +88,18 @@ class AskRuntimeTest {
     }
 
     @Test
-    void alignAndTboxWithoutDashscopeEmitsPartialAnswerAndPersistsRun() {
+    void dagEmitsOntologyMetadataThenPartialAnswerWithoutLlm() {
         AskListener listener = (event, data) -> events.add(event);
         runtime.ask(new AskRequest("最近一天每个资产名称下有多少条高危告警", List.of()), listener);
         assertTrue(events.contains("run"));
+        assertTrue(events.contains("stage"));
+        assertTrue(events.contains("node_start"));
+        assertTrue(events.contains("node_finish"));
         assertTrue(events.contains("align"));
-        assertTrue(events.contains("tbox") || events.contains("clarify") || events.contains("answer"));
+        assertTrue(events.contains("ontology"));
+        assertTrue(events.contains("tbox") || events.contains("clarify"));
+        assertTrue(events.contains("metadata") || events.contains("clarify") || events.contains("error"));
+        assertTrue(events.contains("answer") || events.contains("clarify") || events.contains("error"));
         verify(feedbackStore).saveRun(any());
         assertEquals(1, saved.size());
         assertTrue(saved.get(0).conversationId() != null && !saved.get(0).conversationId().isBlank());
@@ -100,5 +111,20 @@ class AskRuntimeTest {
                 IllegalArgumentException.class,
                 () -> runtime.ask(new AskRequest("  ", List.of()), (e, d) -> {
                 }));
+    }
+
+    private static TableSnapshot snapshot(String qualified) {
+        String[] parts = String.valueOf(qualified).split("\\.", 3);
+        TableSnapshot snap = new TableSnapshot();
+        snap.setCatalog(parts.length > 0 ? parts[0] : "c");
+        snap.setSchema(parts.length > 1 ? parts[1] : "s");
+        snap.setTable(parts.length > 2 ? parts[2] : "t");
+        snap.setColumns(List.of(
+                new ColumnSnapshot("id", "bigint"),
+                new ColumnSnapshot("name", "varchar"),
+                new ColumnSnapshot("level", "int"),
+                new ColumnSnapshot("occurTime", "timestamp"),
+                new ColumnSnapshot("assetId", "bigint")));
+        return snap;
     }
 }

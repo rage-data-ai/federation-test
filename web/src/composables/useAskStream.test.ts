@@ -6,6 +6,7 @@ import {
   cell,
   emptyTurn,
   lastStage,
+  parseEntityOption,
   turnFromRunView,
   useAskStream
 } from './useAskStream'
@@ -103,11 +104,59 @@ describe('applyEvent', () => {
     expect(turn.answer?.text).toBe('共 3 条')
   })
 
+  it('records DAG node inputs and outputs as evidence', () => {
+    const turn = emptyTurn('q')
+    applyEvent(turn, 'node_start', {
+      nodeId: 'ontology',
+      title: '本体',
+      type: 'ontology',
+      inputs: { query: '高危告警多少' }
+    })
+    expect(turn.nodeRuns).toHaveLength(1)
+    expect(turn.nodeRuns[0]).toMatchObject({
+      nodeId: 'ontology',
+      status: 'running',
+      inputs: { query: '高危告警多少' }
+    })
+    applyEvent(turn, 'node_finish', {
+      nodeId: 'ontology',
+      title: '本体',
+      type: 'ontology',
+      outcome: 'continue',
+      durationMs: 12,
+      outputs: { concepts: ['Alert'], tables: ['ck81.pangu.alert'] }
+    })
+    expect(turn.nodeRuns[0]).toMatchObject({
+      status: 'ok',
+      outcome: 'continue',
+      durationMs: 12,
+      outputs: { concepts: ['Alert'], tables: ['ck81.pangu.alert'] }
+    })
+  })
+
+  it('parses entity id from clarify option text', () => {
+    expect(parseEntityOption('ParserRule(concept:解析规则)')).toBe('ParserRule')
+    expect(parseEntityOption('日志解析规则')).toBe('日志解析规则')
+  })
+
   it('normalizes clarify message/candidates into question/options', () => {
     const turn = emptyTurn('q')
     applyEvent(turn, 'clarify', { message: '请明确资产范围', candidates: ['生产', '测试'] })
     expect(turn.clarify?.question).toBe('请明确资产范围')
     expect(turn.clarify?.options).toEqual(['生产', '测试'])
+  })
+
+  it('keeps entity ids when clarify candidates are ontology hits', () => {
+    const turn = emptyTurn('q')
+    applyEvent(turn, 'clarify', {
+      message: '请明确指哪一个',
+      candidates: [
+        { name: 'ParserRule', kind: 'concept', labelZh: '日志解析规则', matchedText: '解析规则' },
+        { name: 'logTypeConf_regular', kind: 'attribute', labelZh: '解析正则表达式', matchedText: '解析规则' }
+      ]
+    })
+    expect(turn.clarify?.entities).toEqual(['ParserRule', 'logTypeConf_regular'])
+    expect(turn.clarify?.options?.[0]).toContain('日志解析规则')
   })
 })
 
@@ -184,20 +233,31 @@ describe('useAskStream conversation', () => {
     await send('只看生产环境')
 
     const bodies = () => vi.mocked(askStream).mock.calls.map((call) => call[0])
-    expect(bodies()[0]).toEqual({ question: '最近一天高危告警最多的资产', history: [], conversationId: undefined })
+    expect(bodies()[0]).toEqual({
+      question: '最近一天高危告警最多的资产',
+      history: [],
+      conversationId: undefined,
+      selectedEntities: []
+    })
     expect(bodies()[1]).toEqual({
       question: '只看生产环境',
       history: [
         { role: 'user', content: '最近一天高危告警最多的资产' },
         { role: 'assistant', content: '回答 1' }
       ],
-      conversationId: 'conv-1'
+      conversationId: 'conv-1',
+      selectedEntities: []
     })
     expect(turns.value.map((turn) => turn.runId)).toEqual(['run-1', 'run-2'])
 
     clearTurns()
     await send('换个问题')
-    expect(bodies()[2]).toEqual({ question: '换个问题', history: [], conversationId: undefined })
+    expect(bodies()[2]).toEqual({
+      question: '换个问题',
+      history: [],
+      conversationId: undefined,
+      selectedEntities: []
+    })
   })
 
   it('restores a saved conversation and continues under its id', async () => {
@@ -231,7 +291,8 @@ describe('useAskStream conversation', () => {
         { role: 'user', content: '历史问题' },
         { role: 'assistant', content: '历史回答' }
       ],
-      conversationId: 'conv-saved'
+      conversationId: 'conv-saved',
+      selectedEntities: []
     })
   })
 })
