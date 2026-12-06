@@ -2,12 +2,13 @@ import { computed, nextTick, reactive, ref, type ComputedRef, type Ref } from 'v
 import { deleteEntity, saveEntity } from '../api'
 import type { OntologyBundle, OntologyEntity } from '../types'
 
+/** Stardog Designer 对齐：类 / 属性 / 关系 / 公理；码值并入属性枚举，API 仍用原 list 字段名过渡。 */
 export const KINDS = [
-  { key: 'concept', list: 'concepts', label: '概念' },
+  { key: 'concept', list: 'concepts', label: '类' },
   { key: 'attribute', list: 'attributes', label: '属性' },
   { key: 'relation', list: 'relations', label: '关系' },
-  { key: 'code', list: 'codes', label: '码值' },
-  { key: 'defined', list: 'definedConcepts', label: '派生概念' }
+  { key: 'defined', list: 'definedConcepts', label: '公理' },
+  { key: 'code', list: 'codes', label: '枚举值' }
 ] as const
 
 export type KindKey = (typeof KINDS)[number]['key']
@@ -33,24 +34,24 @@ export type FieldDef = {
 
 export const FIELDS: Record<KindKey, FieldDef[]> = {
   concept: [
-    { key: 'subject', label: '主题域（只有同主题域的概念能关联）', type: 'subject' },
-    { key: 'parent', label: '父概念', type: 'select', options: 'concepts' },
+    { key: 'subject', label: '主题域（只有同类主题域的类能关联）', type: 'subject' },
+    { key: 'parent', label: '父类', type: 'select', options: 'concepts' },
     { key: 'table', label: '映射表 catalog.schema.table', type: 'table' },
     { key: 'timeColumn', label: '时间列', type: 'column', of: 'table' },
     { key: 'largeTable', label: '大表（查询必须带时间范围）', type: 'check' },
     { key: 'certified', label: '已审定（问数优先采用）', type: 'check' }
   ],
   attribute: [
-    { key: 'domain', label: '所属概念', type: 'select', options: 'concepts' },
+    { key: 'domain', label: '所属类', type: 'select', options: 'concepts' },
     { key: 'datatype', label: '数据类型', type: 'select', options: 'datatypes' },
     { key: 'column', label: '映射列', type: 'column', of: 'domain' },
     { key: 'unit', label: '单位', type: 'text' },
-    { key: 'codeList', label: '码表（填任意名字即标为码值列，系统按表名_列名命名）', type: 'text' },
+    { key: 'codeList', label: '枚举集合名（可选；枚举值在属性下维护）', type: 'text' },
     { key: 'identifier', label: '标识列（主键）', type: 'check' }
   ],
   relation: [
-    { key: 'domain', label: '起点概念', type: 'select', options: 'concepts' },
-    { key: 'range', label: '终点概念', type: 'select', options: 'concepts' },
+    { key: 'domain', label: '起点类', type: 'select', options: 'concepts' },
+    { key: 'range', label: '终点类', type: 'select', options: 'concepts' },
     { key: 'joinFrom', label: '起点表的关联列', type: 'column', of: 'domain' },
     { key: 'joinTo', label: '终点表的关联列', type: 'column', of: 'range' },
     { key: 'inverse', label: '反向关系名（可选）', type: 'text' },
@@ -58,13 +59,13 @@ export const FIELDS: Record<KindKey, FieldDef[]> = {
     { key: 'transitive', label: '传递性', type: 'check' }
   ],
   code: [
-    { key: 'codeList', label: '码表（属性上已有的码表）', type: 'select', options: 'codeLists' },
+    { key: 'codeList', label: '枚举集合（属性上已声明）', type: 'select', options: 'codeLists' },
     { key: 'value', label: '库中存储的值', type: 'text' }
   ],
   defined: [
-    { key: 'base', label: '基础概念', type: 'select', options: 'concepts' },
-    { key: 'conditions', label: '条件（全部满足）', type: 'conditions' },
-    { key: 'definitionText', label: '文字定义（条件表达不了时填写）', type: 'textarea' },
+    { key: 'base', label: '基础类', type: 'select', options: 'concepts' },
+    { key: 'conditions', label: '等价限制条件（全部满足）', type: 'conditions' },
+    { key: 'definitionText', label: '公理说明（条件表达不了时填写）', type: 'textarea' },
     { key: 'sqlExpression', label: 'SQL 度量表达式（如 COUNT(*)）', type: 'text' },
     { key: 'certified', label: '已审定（问数优先采用）', type: 'check' }
   ]

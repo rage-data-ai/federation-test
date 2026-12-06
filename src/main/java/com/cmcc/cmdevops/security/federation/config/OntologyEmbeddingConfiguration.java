@@ -15,7 +15,8 @@ import com.cmcc.cmdevops.security.federation.store.FederalDataSource;
 import com.cmcc.cmdevops.security.federation.store.JdbcOntologyEmbeddingStore;
 
 /**
- * 问数术语向量：file / jdbc / both，以及可选 pgvector（失败自动禁用）。
+ * 问数术语向量默认必存：{@code file} / {@code jdbc} / {@code both}（默认 both）。
+ * 可选 pgvector 仅作 ANN 加速（URL 空或失败则禁用），不是「是否索引」开关。
  */
 @Configuration
 public class OntologyEmbeddingConfiguration {

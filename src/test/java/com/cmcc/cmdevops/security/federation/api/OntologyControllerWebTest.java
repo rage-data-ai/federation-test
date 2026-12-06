@@ -78,6 +78,15 @@ class OntologyControllerWebTest {
     @MockitoBean
     private OntologyDiffService diff;
 
+    @MockitoBean
+    private com.cmcc.cmdevops.security.federation.ontology.OntologyQueryService queryService;
+
+    @MockitoBean
+    private com.cmcc.cmdevops.security.federation.ontology.OntologyQueryBuilderService queryBuilderService;
+
+    @MockitoBean
+    private com.cmcc.cmdevops.security.federation.ontology.OntologyNlQueryService nlQueryService;
+
     private final Snapshot empty = new Snapshot(List.of(), List.of(), List.of(), List.of(), List.of());
 
     @BeforeEach

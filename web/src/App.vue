@@ -32,7 +32,7 @@ import AskView from './AskView.vue'
 import DatasourceView from './DatasourceView.vue'
 import KnowledgeView from './KnowledgeView.vue'
 import LoginView from './LoginView.vue'
-import OntologyView from './OntologyView.vue'
+import OntologyShell from './OntologyShell.vue'
 import PublishedAppsView from './PublishedAppsView.vue'
 import SetupView from './SetupView.vue'
 import UsersView from './UsersView.vue'
@@ -40,19 +40,43 @@ import { AGENT_MODELS, findModel } from './models'
 import type { AuthMe, EmbedConfig, LlmConfig, LlmStatus } from './types'
 import { errMessage } from './types'
 
+type OntologyPanel = 'overview' | 'classes' | 'attributes' | 'relationships' | 'axioms'
+
+type ModuleChild = {
+  key: string
+  label: string
+  short: string
+  panel: OntologyPanel
+}
+
 type ModuleDef = {
   key: string
   label: string
   short: string
   icon: string
-  component: Component
+  component?: Component
   /** 只在开启鉴权且当前用户是管理员时出现。 */
   adminOnly?: boolean
+  children?: ModuleChild[]
 }
+
+const ONTOLOGY_CHILDREN: ModuleChild[] = [
+  { key: 'ontology-overview', label: '全貌', short: '全貌', panel: 'overview' },
+  { key: 'ontology-classes', label: '类', short: '类', panel: 'classes' },
+  { key: 'ontology-attributes', label: '属性', short: '属性', panel: 'attributes' },
+  { key: 'ontology-relationships', label: '关系', short: '关系', panel: 'relationships' },
+  { key: 'ontology-axioms', label: '公理', short: '公理', panel: 'axioms' }
+]
 
 const MODULES: ModuleDef[] = [
   { key: 'datasource', label: '数据源管理', short: '数据源', icon: '⛁', component: DatasourceView },
-  { key: 'ontology', label: '本体建模', short: '本体', icon: '◈', component: OntologyView },
+  {
+    key: 'ontology',
+    label: '本体',
+    short: '本体',
+    icon: '◈',
+    children: ONTOLOGY_CHILDREN
+  },
   { key: 'knowledge', label: '知识库', short: '知识', icon: '▣', component: KnowledgeView },
   { key: 'ask', label: '智能问数', short: '问数', icon: '✦', component: AskView },
   { key: 'plaza', label: '应用广场', short: '广场', icon: '▦', component: PublishedAppsView },
@@ -60,8 +84,13 @@ const MODULES: ModuleDef[] = [
   { key: 'users', label: '用户管理', short: '用户', icon: '☺', component: UsersView, adminOnly: true }
 ]
 
+const ALL_KEYS = [
+  ...MODULES.map((item) => item.key),
+  ...ONTOLOGY_CHILDREN.map((item) => item.key)
+]
 const saved = localStorage.getItem('module')
-const active = ref(MODULES.some((item) => item.key === saved) ? (saved as string) : 'datasource')
+const active = ref(ALL_KEYS.includes(saved || '') ? (saved as string) : 'datasource')
+const ontologyOpen = ref(active.value.startsWith('ontology'))
 const askAppId = ref('')
 function openAskApp(appId: string) {
   askAppId.value = appId
@@ -136,12 +165,20 @@ let recovering = false
 const modules = computed(() =>
   MODULES.filter((item) => !item.adminOnly || !!authUser.value?.roles?.includes('ADMIN'))
 )
-const activeKey = computed(() =>
-  modules.value.some((item) => item.key === active.value) ? active.value : 'datasource'
-)
-const current = computed(
-  () => modules.value.find((item) => item.key === activeKey.value)?.component ?? DatasourceView
-)
+const ontologyChild = computed(() => ONTOLOGY_CHILDREN.find((item) => item.key === active.value) || null)
+const activeKey = computed(() => {
+  if (ontologyChild.value) {
+    return ontologyChild.value.key
+  }
+  return modules.value.some((item) => item.key === active.value) ? active.value : 'datasource'
+})
+const current = computed(() => {
+  if (ontologyChild.value) {
+    return OntologyShell
+  }
+  return modules.value.find((item) => item.key === activeKey.value)?.component ?? DatasourceView
+})
+const ontologyPanel = computed(() => ontologyChild.value?.panel ?? 'overview')
 
 onUnauthorized(() => {
   void handleUnauthorized()
@@ -493,8 +530,23 @@ function open(key: string) {
     // 侧栏点「智能问数」始终进内置应用，不沿用广场选中的 appId
     askAppId.value = ''
   }
+  if (key === 'ontology') {
+    ontologyOpen.value = !ontologyOpen.value
+    if (!active.value.startsWith('ontology')) {
+      active.value = 'ontology-overview'
+      localStorage.setItem('module', 'ontology-overview')
+    }
+    return
+  }
+  if (key.startsWith('ontology-')) {
+    ontologyOpen.value = true
+  }
   active.value = key
   localStorage.setItem('module', key)
+}
+
+function ontologyActive(key: string) {
+  return activeKey.value === key
 }
 
 function clockTheme() {
@@ -524,20 +576,39 @@ function cycleTheme() {
     <a class="skip-link" href="#main-stage">跳到主内容</a>
     <nav class="rail" aria-label="模块">
       <div class="brand" title="跨源联邦查询">联邦</div>
-      <button
-        v-for="item in modules"
-        :key="item.key"
-        class="module"
-        :class="{ active: activeKey === item.key }"
-        type="button"
-        :title="item.label"
-        :aria-label="item.label"
-        :aria-current="activeKey === item.key ? 'page' : undefined"
-        @click="open(item.key)"
-      >
-        <span class="glyph" aria-hidden="true">{{ item.icon }}</span>
-        <span class="name">{{ item.short }}</span>
-      </button>
+      <template v-for="item in modules" :key="item.key">
+        <button
+          class="module"
+          :class="{
+            active: item.children ? activeKey.startsWith('ontology') : activeKey === item.key,
+            'has-children': !!item.children
+          }"
+          type="button"
+          :title="item.label"
+          :aria-label="item.label"
+          :aria-expanded="item.children ? ontologyOpen : undefined"
+          :aria-current="!item.children && activeKey === item.key ? 'page' : undefined"
+          @click="open(item.key)"
+        >
+          <span class="glyph" aria-hidden="true">{{ item.icon }}</span>
+          <span class="name">{{ item.short }}</span>
+        </button>
+        <div v-if="item.children && ontologyOpen" class="rail-sub" role="group" :aria-label="item.label + '子菜单'">
+          <button
+            v-for="child in item.children"
+            :key="child.key"
+            class="module sub"
+            :class="{ active: ontologyActive(child.key) }"
+            type="button"
+            :title="child.label"
+            :aria-label="child.label"
+            :aria-current="ontologyActive(child.key) ? 'page' : undefined"
+            @click="open(child.key)"
+          >
+            <span class="name">{{ child.short }}</span>
+          </button>
+        </div>
+      </template>
       <div class="rail-foot">
         <button class="module" type="button" :title="authLabel" :aria-label="authLabel" @click="openAuth">
           <span class="glyph" aria-hidden="true">⚷</span>
@@ -562,6 +633,11 @@ function cycleTheme() {
           @open-app="openAskApp"
         />
         <AppsView v-else-if="activeKey === 'apps'" :key="'apps'" @open-app="openAskApp" />
+        <OntologyShell
+          v-else-if="ontologyChild"
+          :key="activeKey"
+          :panel="ontologyPanel"
+        />
         <component :is="current" v-else :key="activeKey" />
       </KeepAlive>
     </main>
@@ -808,6 +884,25 @@ function cycleTheme() {
   color: var(--text);
   background: var(--panel-2);
   box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.rail-sub {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  width: 100%;
+  padding: 0 0 4px;
+}
+
+.module.sub {
+  width: 52px;
+  padding: 5px 0;
+  border-radius: 8px;
+}
+
+.module.sub .name {
+  font-size: 10px;
 }
 
 .glyph {

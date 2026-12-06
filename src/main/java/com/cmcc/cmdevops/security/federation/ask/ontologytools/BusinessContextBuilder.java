@@ -108,16 +108,18 @@ public final class BusinessContextBuilder {
         OntologyIndex index = new OntologyIndex(snapshot);
         List<String> warnings = new ArrayList<>();
         List<Term> lexicon = lexicon(snapshot);
-        List<Match> matches = exclusive ? new ArrayList<>()
-                : match(question == null ? "" : question, lexicon, warnings);
-        if (!exclusive && question != null && matches.isEmpty()) {
-            // 无字面命中：可选 pgvector → 本地/联邦嵌入索引 → n-gram
+        // Stardog Voicebox 对齐：嵌入召回语义候选；字面 label/alias 命中优先保留（避免弱嵌入抢走正确别名）。
+        List<Match> matches = new ArrayList<>();
+        if (!exclusive && question != null && !question.isBlank()) {
+            List<Match> literal = match(question, lexicon, warnings);
+            List<Match> semantic = new ArrayList<>();
             if (pgvector != null && pgvector.enabled()) {
-                matches.addAll(pgvector.retrieve(question, lexicon, termEmbedder, 5));
+                semantic.addAll(pgvector.retrieve(question, lexicon, termEmbedder, 8));
             }
-            if (matches.isEmpty()) {
-                matches.addAll(EmbeddingTermRetriever.retrieve(question, lexicon, termEmbedder, embeddingStore, 5));
+            if (semantic.isEmpty()) {
+                semantic.addAll(EmbeddingTermRetriever.retrieve(question, lexicon, termEmbedder, embeddingStore, 8));
             }
+            matches = preferLiteralThenSemantic(literal, semantic);
             if (matches.isEmpty()) {
                 matches.addAll(NgramTermRetriever.retrieve(question, lexicon, 5));
             }
@@ -172,6 +174,20 @@ public final class BusinessContextBuilder {
             }
             seeds.addAll(matchSeeds);
             matchSeeds.forEach(seed -> seedSpans.computeIfAbsent(seed, ignored -> new LinkedHashSet<>()).add(match.span()));
+        }
+
+        // 问数主路径：命中种子后一律用 SPARQL 扩 TBox 邻域（对齐 Stardog；Snapshot 仅回退）。
+        for (String seed : seeds) {
+            for (String rel : views.relatedViaSparql(seed)) {
+                if (index.relations.containsKey(rel)) {
+                    relations.add(rel);
+                }
+            }
+            for (String attr : views.attributesViaSparql(seed)) {
+                if (index.attributes.containsKey(attr)) {
+                    attributes.add(attr);
+                }
+            }
         }
 
         List<String> unresolved = new ArrayList<>();
@@ -307,6 +323,26 @@ public final class BusinessContextBuilder {
         }
     }
 
+    /**
+     * 字面命中优先：已有 label/alias 命中时，嵌入只补充尚未命中的实体；
+     * 无字面命中时整段采用嵌入（Voicebox 主路径）。
+     */
+    static List<Match> preferLiteralThenSemantic(List<Match> literal, List<Match> semantic) {
+        if (literal == null || literal.isEmpty()) {
+            return semantic == null ? List.of() : new ArrayList<>(semantic);
+        }
+        Map<String, Match> byEntity = new LinkedHashMap<>();
+        for (Match match : literal) {
+            byEntity.put(match.entity(), match);
+        }
+        if (semantic != null) {
+            for (Match match : semantic) {
+                byEntity.putIfAbsent(match.entity(), match);
+            }
+        }
+        return new ArrayList<>(byEntity.values());
+    }
+
     public static List<Match> match(String question, List<Term> lexicon, List<String> warnings) {
         String text = question.toLowerCase(Locale.ROOT);
         List<Occurrence> occurrences = new ArrayList<>();
@@ -367,19 +403,21 @@ public final class BusinessContextBuilder {
 
     public static List<Term> lexicon(Snapshot snapshot) {
         List<Term> terms = new ArrayList<>();
-        snapshot.concepts().forEach(c -> addTerms(terms, c.name(), "concept", c.labelZh(), c.labelEn(), c.aliases()));
-        snapshot.attributes().forEach(a -> addTerms(terms, a.name(), "attribute", a.labelZh(), a.labelEn(), a.aliases()));
-        snapshot.relations().forEach(r -> addTerms(terms, r.name(), "relation", r.labelZh(), r.labelEn(), r.aliases()));
-        snapshot.definedConcepts().forEach(d -> addTerms(terms, d.name(), "defined", d.labelZh(), d.labelEn(), d.aliases()));
-        snapshot.codes().forEach(c -> addTerms(terms, c.name(), "code", c.labelZh(), c.labelEn(), c.aliases()));
+        snapshot.concepts().forEach(c -> addTerms(terms, c.name(), "concept", c.labelZh(), c.labelEn(), c.aliases(), c.comment()));
+        snapshot.attributes().forEach(a -> addTerms(terms, a.name(), "attribute", a.labelZh(), a.labelEn(), a.aliases(), a.comment()));
+        snapshot.relations().forEach(r -> addTerms(terms, r.name(), "relation", r.labelZh(), r.labelEn(), r.aliases(), r.comment()));
+        snapshot.definedConcepts().forEach(d -> addTerms(terms, d.name(), "defined", d.labelZh(), d.labelEn(), d.aliases(), d.comment()));
+        snapshot.codes().forEach(c -> addTerms(terms, c.name(), "code", c.labelZh(), c.labelEn(), c.aliases(), c.comment()));
         return terms;
     }
 
-    private static void addTerms(List<Term> terms, String name, String kind, String labelZh, String labelEn, List<String> aliases) {
+    private static void addTerms(
+            List<Term> terms, String name, String kind, String labelZh, String labelEn, List<String> aliases, String comment) {
         String label = labelZh != null ? labelZh : name;
         addTerm(terms, name, kind, label, labelZh, "label", 1.0);
         addTerm(terms, name, kind, label, name, "name", 1.0);
         addTerm(terms, name, kind, label, labelEn, "labelEn", 0.9);
+        addTerm(terms, name, kind, label, comment, "comment", 0.8);
         if (aliases != null) {
             aliases.forEach(alias -> addTerm(terms, name, kind, label, alias, "alias", 0.85));
         }

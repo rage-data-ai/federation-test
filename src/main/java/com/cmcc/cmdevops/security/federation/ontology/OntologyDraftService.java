@@ -36,6 +36,11 @@ import com.cmcc.cmdevops.security.federation.ontology.draft.DraftJson;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
+/**
+ * @deprecated 旧「按表多阶段 LLM 起草」主路径已废弃（对齐 Stardog Designer：类/属性/关系/公理人工或用例生成）。
+ *             保留仅供过渡与测试；控制台入口已移除。见 {@code docs/stardog-aligned-feature-list.md} F4/F8。
+ */
+@Deprecated(since = "stardog-rebuild", forRemoval = true)
 @Service
 public class OntologyDraftService {
 

@@ -20,9 +20,10 @@ import com.cmcc.cmdevops.security.federation.ask.ontologytools.BusinessContextBu
 import com.cmcc.cmdevops.security.federation.config.FederationProperties;
 
 /**
- * 可选 pgvector 术语召回（对齐 Auto Ontology）。未配置 URL / 连接失败时 {@link #enabled()} 为 false，
- * 调用方回退到内存/落盘/JDBC 索引，不硬依赖外部 Postgres。
+ * 可选 pgvector 术语召回加速层。未配置 URL / 连接失败时 {@link #enabled()} 为 false，
+ * 调用方回退到默认必存的 JDBC/落盘索引，不硬依赖外部 Postgres。
  * ANN 索引（HNSW / IVFFlat）可选；创建失败时降级为精确扫描。
+ * 注意：本产品不设 semantic-enable 开关；pgvector 只是额外 ANN，不是「是否存向量」的开关。
  */
 public final class PgvectorTermRetriever implements AutoCloseable {
 
@@ -123,6 +124,23 @@ public final class PgvectorTermRetriever implements AutoCloseable {
     /** 当前生效的 ANN 索引类型：{@code none}/{@code ivfflat}/{@code hnsw}。 */
     public String activeIndex() {
         return activeIndex.get();
+    }
+
+    /** 本体变更后强制重写向量行（失败仅打日志，不阻断主路径）。 */
+    public void upsert(List<Term> lexicon, TermEmbedder embedder) {
+        if (!enabled || lexicon == null || lexicon.isEmpty()) {
+            return;
+        }
+        TermEmbedder engine = embedder == null ? new HashingTermEmbedder(dimensions) : embedder;
+        String fingerprint = OntologyEmbeddingIndex.fingerprint(lexicon, engine.name());
+        synced.remove(fingerprint);
+        try {
+            int rows = syncIfNeeded(fingerprint, lexicon, engine);
+            ensureAnnIndex(rows);
+        } catch (Exception e) {
+            log.warn("pgvector upsert failed (local store remains source of truth): {}", e.toString());
+            synced.remove(fingerprint);
+        }
     }
 
     public List<Match> retrieve(String question, List<Term> lexicon, TermEmbedder embedder, int limit) {
