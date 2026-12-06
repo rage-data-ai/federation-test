@@ -74,18 +74,18 @@ federation:
   quota:
     max-requests-per-minute: ${FEDERATION_QUOTA_PER_MINUTE:120}
   llm:
-    protocol: ${LLM_PROTOCOL:openai}
+    # AgentScope 问数默认 DashScope：protocol=dashscope，model 如 qwen-plus
+    protocol: ${LLM_PROTOCOL:dashscope}
     base-url: ${LLM_BASE_URL:}
-    api-key: ${LLM_API_KEY:}
-    model: ${LLM_MODEL:}
+    api-key: ${LLM_API_KEY:${DASHSCOPE_API_KEY:}}
+    model: ${LLM_MODEL:qwen-plus}
   ask:
     min-confidence: 0.5
     max-path-depth: 4
     sample-rows: 3
     result-preview-rows: 50
-    # 客户端会话 history / 非 LLM 阶段截断默认条数；大模型节点记忆见 llm_chat.memoryWindowTurns（按节点落库）
     history-window-turns: ${FEDERATION_ASK_HISTORY_WINDOW:12}
-    # 同时进行的问数/预览 SSE 上限
+    # 同时进行的问数 SSE 上限
     max-concurrent: ${FEDERATION_ASK_MAX_CONCURRENT:32}
     # OpenAI 兼容 embeddings（NIM / 智谱等）。知识库默认接 Milvus，此项必填；仅单测无内存索引时可留空。
     embed-endpoint: ${FEDERATION_ASK_EMBED_ENDPOINT:}

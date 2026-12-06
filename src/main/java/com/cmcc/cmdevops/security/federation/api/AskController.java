@@ -9,19 +9,19 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
-import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
-import com.cmcc.cmdevops.security.federation.ask.AskService;
-import com.cmcc.cmdevops.security.federation.ask.AskService.AskRequest;
+import com.cmcc.cmdevops.security.federation.ask.AskListener;
+import com.cmcc.cmdevops.security.federation.ask.AskRequest;
 import com.cmcc.cmdevops.security.federation.ask.embed.AskEmbedSettings;
-import com.cmcc.cmdevops.security.federation.chatflow.ChatflowRuntime;
+import com.cmcc.cmdevops.security.federation.ask.runtime.AskRuntime;
 import com.cmcc.cmdevops.security.federation.config.FederationProperties;
 import com.cmcc.cmdevops.security.federation.llm.LlmClient;
 import com.cmcc.cmdevops.security.federation.llm.LlmClient.Settings;
@@ -37,22 +37,19 @@ public class AskController {
     private static final Logger log = LoggerFactory.getLogger(AskController.class);
     private static final long TIMEOUT_MS = 15 * 60 * 1000L;
 
-    private final AskService askService;
-    private final ChatflowRuntime chatflowRuntime;
+    private final AskRuntime askRuntime;
     private final LlmClient llmClient;
     private final AskEmbedSettings embedSettings;
     private final QuotaService quotaService;
     private final Semaphore askSlots;
 
     public AskController(
-            AskService askService,
-            ChatflowRuntime chatflowRuntime,
+            AskRuntime askRuntime,
             LlmClient llmClient,
             AskEmbedSettings embedSettings,
             QuotaService quotaService,
             FederationProperties properties) {
-        this.askService = askService;
-        this.chatflowRuntime = chatflowRuntime;
+        this.askRuntime = askRuntime;
         this.llmClient = llmClient;
         this.embedSettings = embedSettings;
         this.quotaService = quotaService;
@@ -108,7 +105,6 @@ public class AskController {
 
     /**
      * 廉价可回答性预检（不调用 LLM、不执行 SQL）。
-     * 对齐 NVIDIA Auto Ontology {@code check_answerable}：先确认本体覆盖再发起完整问数。
      */
     @RequireRole(GatewayRole.QUERY)
     @PostMapping("/ask/answerable")
@@ -116,26 +112,17 @@ public class AskController {
         if (request == null || request.question() == null || request.question().isBlank()) {
             throw new IllegalArgumentException("问题不能为空");
         }
-        return askService.answerability(request.question().strip());
+        return askRuntime.answerability(request.question().strip());
     }
 
     @RequireRole(GatewayRole.QUERY)
     @PostMapping(value = "/ask", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter ask(@RequestBody AskRequest request) {
         quotaService.check(GatewayUser.current().name());
-        return stream("ask-", (emitter, cancelled) -> chatflowRuntime.ask(
-                request, (event, data) -> send(emitter, event, data, cancelled)));
-    }
-
-    /**
-     * 编排预览：可读草稿或请求内 graph；SSE 含 node_start/node_finish；不落正式问数历史。
-     */
-    @RequireRole(GatewayRole.QUERY)
-    @PostMapping(value = "/ask/preview", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
-    public SseEmitter preview(@RequestBody ChatflowRuntime.PreviewAskRequest request) {
-        quotaService.check(GatewayUser.current().name());
-        return stream("ask-preview-", (emitter, cancelled) -> chatflowRuntime.preview(
-                request, (event, data) -> send(emitter, event, data, cancelled)));
+        return stream("ask-", (emitter, cancelled) -> {
+            AskListener listener = (event, data) -> send(emitter, event, data, cancelled);
+            askRuntime.ask(request, listener);
+        });
     }
 
     @FunctionalInterface

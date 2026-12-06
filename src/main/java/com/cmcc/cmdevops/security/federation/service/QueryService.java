@@ -114,9 +114,6 @@ public class QueryService {
         RoutePlan plan = new RoutePlan(routed.engine(), routed.directCatalog(), routed.catalogs(),
                 routed.reason(), rewritten);
 
-        if (plan.engine() == EngineType.SPARK) {
-            throw new ResponseStatusException(HttpStatus.NOT_IMPLEMENTED, "Spark 引擎尚未接入");
-        }
 
         try {
             SqlGuard.assertReadOnly(plan.rewrittenSql());

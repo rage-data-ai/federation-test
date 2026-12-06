@@ -30,12 +30,9 @@ import com.cmcc.cmdevops.security.federation.ontology.OntologyModel.Snapshot;
 import com.cmcc.cmdevops.security.federation.ontology.OntologyQueryService;
 import com.cmcc.cmdevops.security.federation.ontology.OntologyRepository;
 
-import dev.langchain4j.agent.tool.P;
-import dev.langchain4j.agent.tool.Tool;
 
 /**
  * Ontology 智能体的只读工具。只回答业务语义：概念、属性、码值、关系路径、派生定义；
- * 物理表是否真实存在由 {@link MetadataVerifier} 负责。
  */
 @Component
 public class OntologyTools {
@@ -129,15 +126,13 @@ public class OntologyTools {
         return parent == null ? Path.of("data/ontology-embeddings") : parent.resolve("ontology-embeddings");
     }
 
-    @Tool("列出本体中全部业务概念（类）的名称、中文名、别名和映射的表，用于了解有哪些对象可以分析")
     public List<ConceptSummary> listConcepts() {
         return repository.snapshot().concepts().stream()
                 .map(c -> new ConceptSummary(c.name(), c.labelZh(), c.aliases(), c.table()))
                 .toList();
     }
 
-    @Tool("按关键词（中文名、别名、英文名或名称）检索本体实体，返回候选及匹配分数")
-    public List<EntityHit> searchEntities(@P("业务关键词，例如：告警、高危、资产名称") String keyword) {
+    public List<EntityHit> searchEntities(String keyword) {
         if (keyword == null || keyword.isBlank()) {
             return List.of();
         }
@@ -177,8 +172,7 @@ public class OntologyTools {
         return best.values().stream().limit(10).toList();
     }
 
-    @Tool("查看一个本体实体的完整描述：类返回映射表、时间列、属性及码值、子类和相关关系；属性返回码值；派生概念返回定义和可用的 SQL 条件")
-    public Object describeEntity(@P("实体名称，例如 Alert、alertLevel、HighRiskAlert") String name) {
+    public Object describeEntity(String name) {
         Snapshot snapshot = repository.snapshot();
         OntologyIndex index = new OntologyIndex(snapshot);
         if (index.concepts.containsKey(name)) {
@@ -200,12 +194,10 @@ public class OntologyTools {
         return Map.of("error", "本体中没有实体 " + name + "，请先用 searchEntities 检索");
     }
 
-    @Tool("查找两个业务概念之间的最短关系路径（可多跳），返回每一步的关系和 Join 条件")
-    public List<JoinPath> findPaths(@P("起点概念名称") String from, @P("终点概念名称") String to) {
+    public List<JoinPath> findPaths(String from, String to) {
         return pathFinder.findPaths(new OntologyIndex(repository.snapshot()), from, to);
     }
 
-    @Tool("列出本体中全部派生业务概念（如高危告警、失陷主机）的正式定义")
     public List<DefinedView> listDefinedConcepts() {
         OntologyIndex index = new OntologyIndex(repository.snapshot());
         return index.defined.values().stream()
@@ -213,13 +205,11 @@ public class OntologyTools {
                 .toList();
     }
 
-    @Tool("对一个业务问题做确定性的本体检索：识别问题中的概念、属性、码值、派生概念，并给出它们之间的关系路径和置信度")
-    public BusinessContext getBusinessContext(@P("用户的原始问题") String question) {
+    public BusinessContext getBusinessContext(String question) {
         return contextBuilder.businessContext(question, Set.of());
     }
 
-    @Tool("廉价可回答性预检：不写 SQL。返回 answerable、coverage、已匹配术语、缺口与建议；覆盖不足时应先向用户澄清")
-    public AnswerabilityChecker.Answerability checkAnswerable(@P("用户的原始问题") String question) {
+    public AnswerabilityChecker.Answerability checkAnswerable(String question) {
         BusinessContext context = contextBuilder.businessContext(question, Set.of());
         AnswerabilityChecker.Answerability result = AnswerabilityChecker.check(context, listConcepts(), 0.5);
         List<String> uncovered = AnswerabilityChecker.uncoveredPhrases(question, context);

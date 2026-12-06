@@ -3,7 +3,7 @@ package com.cmcc.cmdevops.security.federation.ask.feedback;
 import java.util.List;
 import java.util.Map;
 
-import com.cmcc.cmdevops.security.federation.ask.AskService.Turn;
+import com.cmcc.cmdevops.security.federation.ask.Turn;
 
 /**
  * 一次问数的服务端记录。评价、建议和后续的知识入库都只引用这里的内容，不采信前端回传的 SQL。

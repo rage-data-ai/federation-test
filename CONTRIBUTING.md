@@ -20,7 +20,7 @@
 
 ## 代码约定
 
-- Java：包按职责划分；新增能力优先接到现有管线（`QueryService` / `AskService`），避免半成品死代码。
+- Java：包按职责划分；新增能力优先接到现有管线（`QueryService` / `AskRuntime`），避免半成品死代码。
 - 配置：禁止硬编码内网地址或密钥；使用环境变量或 profile。
 - 测试：核心路由、改写、鉴权、SqlGuard、术语召回变更需带单测。
 - 无障碍：新增对话框必须 `role="dialog"` + `aria-modal` + `useFocusTrap`（Escape 关闭）。

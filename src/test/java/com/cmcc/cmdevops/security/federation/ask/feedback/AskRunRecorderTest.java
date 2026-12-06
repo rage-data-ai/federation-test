@@ -13,8 +13,8 @@ import java.util.stream.IntStream;
 
 import org.junit.jupiter.api.Test;
 
-import com.cmcc.cmdevops.security.federation.ask.AskService.AskRequest;
-import com.cmcc.cmdevops.security.federation.ask.AskService.Turn;
+import com.cmcc.cmdevops.security.federation.ask.AskRequest;
+import com.cmcc.cmdevops.security.federation.ask.Turn;
 
 class AskRunRecorderTest {
 

@@ -2,7 +2,6 @@ package com.cmcc.cmdevops.security.federation.api;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -16,7 +15,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.function.Consumer;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -28,15 +26,10 @@ import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.test.web.servlet.MvcResult;
 
 import com.cmcc.cmdevops.security.federation.config.WebMvcSecurityConfiguration;
 import com.cmcc.cmdevops.security.federation.ontology.OntologyDiffService;
 import com.cmcc.cmdevops.security.federation.ontology.OntologyDiffService.DiffReport;
-import com.cmcc.cmdevops.security.federation.ontology.OntologyDraftService;
-import com.cmcc.cmdevops.security.federation.ontology.OntologyDraftService.DraftPhase;
-import com.cmcc.cmdevops.security.federation.ontology.OntologyDraftService.DraftRequest;
-import com.cmcc.cmdevops.security.federation.ontology.OntologyDraftService.DraftResult;
 import com.cmcc.cmdevops.security.federation.ontology.OntologyHealthService;
 import com.cmcc.cmdevops.security.federation.ontology.OntologyHealthService.HealthReport;
 import com.cmcc.cmdevops.security.federation.ontology.OntologyModel.Attribute;
@@ -63,8 +56,6 @@ class OntologyControllerWebTest {
     @MockitoBean
     private OntologyRepository repository;
 
-    @MockitoBean
-    private OntologyDraftService draftService;
 
     @MockitoBean
     private OntologyStore store;
@@ -242,24 +233,6 @@ class OntologyControllerWebTest {
         verify(store).materialize();
     }
 
-    @Test
-    void draftStreamsResult() throws Exception {
-        DraftResult result = new DraftResult(1, 2, 0, 0, 0, List.of());
-        doAnswer(invocation -> {
-            Consumer<DraftPhase> progress = invocation.getArgument(1);
-            progress.accept(new DraftPhase("scan", "扫描表", "start", 0, List.of()));
-            return result;
-        }).when(draftService).draft(any(DraftRequest.class), any());
-
-        MvcResult mvcResult = mockMvc.perform(post("/api/v1/ontology/draft")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"tables\":[\"ck.pangu.alert\"],\"instructions\":\"\",\"subject\":\"安全\"}"))
-                .andExpect(status().isOk())
-                .andReturn();
-        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch(mvcResult))
-                .andExpect(status().isOk())
-                .andExpect(content().string(org.hamcrest.Matchers.containsString("result")));
-    }
 
     @Test
     void mutateForbiddenWithoutAdmin() throws Exception {
