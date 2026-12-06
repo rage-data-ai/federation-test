@@ -34,6 +34,7 @@ public final class AskRunRecorder implements AskListener {
 
     private final Map<String, Object> evidence = new LinkedHashMap<>();
     private final List<Object> sqls = new ArrayList<>();
+    private final List<Object> nodeRuns = new ArrayList<>();
     private String status;
     private String answer;
     private String sql;
@@ -76,6 +77,9 @@ public final class AskRunRecorder implements AskListener {
         if (!sqls.isEmpty()) {
             evidence.put("sqls", List.copyOf(sqls));
         }
+        if (!nodeRuns.isEmpty()) {
+            evidence.put("nodeRuns", List.copyOf(nodeRuns));
+        }
         return new AskRun(id, conversationId, userName, appId, question, history,
                 status == null ? AskRun.ERROR : status, answer, sql, new LinkedHashMap<>(evidence),
                 status == null && error == null ? "问数没有产生回答" : error,
@@ -100,6 +104,22 @@ public final class AskRunRecorder implements AskListener {
                 }
             }
             case "sql" -> sqls.add(data);
+            case "node_finish" -> {
+                if (data instanceof Map<?, ?> payload) {
+                    Map<String, Object> run = new LinkedHashMap<>();
+                    run.put("nodeId", payload.get("nodeId"));
+                    run.put("title", payload.get("title"));
+                    run.put("type", payload.get("type"));
+                    run.put("outcome", payload.get("outcome"));
+                    run.put("durationMs", payload.get("durationMs"));
+                    run.put("inputs", payload.get("inputs"));
+                    run.put("outputs", payload.get("outputs"));
+                    if (payload.get("error") != null) {
+                        run.put("error", payload.get("error"));
+                    }
+                    nodeRuns.add(run);
+                }
+            }
             case "answer" -> {
                 status = AskRun.ANSWERED;
                 if (data instanceof Map<?, ?> payload) {

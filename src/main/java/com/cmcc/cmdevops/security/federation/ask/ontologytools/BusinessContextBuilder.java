@@ -136,6 +136,8 @@ public final class BusinessContextBuilder {
                 matches.add(new Match(entity, kind, entity, "agent", 0.8, "agent:" + entity));
             }
         }
+        // 用户消歧：同一词面多候选时，只保留选定实体，去掉「歧义」警告后继续后续步骤
+        matches = applyUserSelection(matches, extraEntities, warnings);
         matches = lockCodeConcepts(index, matches, warnings);
 
         Set<String> seeds = new LinkedHashSet<>();
@@ -313,6 +315,42 @@ public final class BusinessContextBuilder {
         }
         if (dropped.isEmpty()) {
             return matches;
+        }
+        return new ArrayList<>(matches.stream().filter(match -> !dropped.contains(match)).toList());
+    }
+
+    /**
+     * 人介入消歧：若某个 span 的候选里包含用户选定实体，则该 span 只保留选定实体，并清除对应歧义警告。
+     */
+    static List<Match> applyUserSelection(List<Match> matches, Set<String> selected, List<String> warnings) {
+        if (selected == null || selected.isEmpty() || matches == null || matches.isEmpty()) {
+            return matches;
+        }
+        Map<String, List<Match>> bySpan = new LinkedHashMap<>();
+        for (Match match : matches) {
+            String span = match.span() == null || match.span().isBlank() ? "entity:" + match.entity() : match.span();
+            bySpan.computeIfAbsent(span, ignored -> new ArrayList<>()).add(match);
+        }
+        Set<Match> dropped = new HashSet<>();
+        Set<String> resolvedTexts = new LinkedHashSet<>();
+        for (List<Match> group : bySpan.values()) {
+            if (group.size() < 2) {
+                continue;
+            }
+            List<Match> chosen = group.stream().filter(match -> selected.contains(match.entity())).toList();
+            if (chosen.isEmpty()) {
+                continue;
+            }
+            group.stream().filter(match -> !selected.contains(match.entity())).forEach(dropped::add);
+            resolvedTexts.add(group.get(0).text());
+        }
+        if (dropped.isEmpty()) {
+            return matches;
+        }
+        warnings.removeIf(warning -> warning.startsWith("歧义")
+                && resolvedTexts.stream().anyMatch(text -> warning.contains("「" + text + "」")));
+        for (String text : resolvedTexts) {
+            warnings.add("「" + text + "」已按用户选择消歧为 " + selected);
         }
         return new ArrayList<>(matches.stream().filter(match -> !dropped.contains(match)).toList());
     }

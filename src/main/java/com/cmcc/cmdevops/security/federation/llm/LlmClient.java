@@ -228,7 +228,8 @@ public class LlmClient {
         return copy;
     }
 
-    static Model build(FederationProperties.Llm config) {
+    /** 按协议构造 AgentScope 模型；问数 {@code AgentScopeModelFactory} 与本客户端共用。 */
+    public static Model build(FederationProperties.Llm config) {
         GenerateOptions options = GenerateOptions.builder()
                 .temperature(config.getTemperature())
                 .maxTokens(config.getMaxTokens())
@@ -237,7 +238,7 @@ public class LlmClient {
                         .build())
                 .build();
         String protocol = config.getProtocol() == null ? "" : config.getProtocol().toLowerCase(Locale.ROOT);
-        return switch (protocol) {
+        Model model = switch (protocol) {
             case "dashscope" -> {
                 DashScopeChatModel.Builder builder = DashScopeChatModel.builder()
                         .apiKey(resolveDashScopeKey(config))
@@ -266,6 +267,8 @@ public class LlmClient {
             default -> throw new IllegalStateException(
                     "不支持的大模型协议: " + config.getProtocol() + "，可选 dashscope、openai、anthropic");
         };
+        // Anthropic 等路径可能把 tool content 写成非 JSON；Toolkit 校验依赖 content
+        return new ToolCallContentNormalizingModel(model);
     }
 
     private static String resolveDashScopeKey(FederationProperties.Llm config) {

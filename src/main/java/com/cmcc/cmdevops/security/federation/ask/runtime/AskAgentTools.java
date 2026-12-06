@@ -24,7 +24,7 @@ import com.cmcc.cmdevops.security.federation.ontology.OntologyQueryService;
 import com.cmcc.cmdevops.security.federation.ontology.OntologySparqlGuard;
 import com.cmcc.cmdevops.security.federation.ontology.OntologySparqlTemplates;
 import com.cmcc.cmdevops.security.federation.service.QueryService;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 
 import io.agentscope.core.tool.Tool;
 import io.agentscope.core.tool.ToolParam;
@@ -75,6 +75,24 @@ public class AskAgentTools {
 
     public QueryResponse lastSqlResult() {
         return lastSql.get();
+    }
+
+    /**
+     * DataInsight 专用工具面：只暴露 {@code run_readonly_sql}。
+     * AgentScope 的 {@code enableTools} 仅作用于 MCP，对本注解工具无效。
+     */
+    public AskInsightSqlTool insightSqlTool() {
+        return new AskInsightSqlTool();
+    }
+
+    /** Insight 阶段窄工具：委托同一套 SqlGuard / listener / lastSql 状态。 */
+    public final class AskInsightSqlTool {
+        @Tool(name = "run_readonly_sql", description = "执行只读联邦 SQL（须通过 SqlGuard.inspect），返回预览行", readOnly = true)
+        public String runReadonlySql(
+                @ToolParam(name = "sql", description = "SELECT SQL，表名 catalog.schema.table") String sql)
+                throws Exception {
+            return AskAgentTools.this.runReadonlySql(sql);
+        }
     }
 
     @Tool(name = "align_question", description = "对用户问题做本体概念对齐，返回命中的类/属性/关系与置信度", readOnly = true)
@@ -181,7 +199,7 @@ public class AskAgentTools {
             throws Exception {
         BusinessContext ctx = context.get();
         if (ctx == null || ctx.concepts().isEmpty()) {
-            return "请先调用 align_question，并确保命中带映射的类";
+            return "当前没有本体对齐上下文，无法执行 SQL";
         }
         SqlGuard.Scope scope = SqlScopeBuilder.from(ctx);
         if (scope.tables().isEmpty()) {

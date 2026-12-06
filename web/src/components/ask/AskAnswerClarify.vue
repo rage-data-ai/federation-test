@@ -5,6 +5,7 @@ defineProps<{
   clarify?: {
     question?: string
     options?: string[]
+    entities?: string[]
   } | null
   answer?: {
     answer?: string
@@ -20,7 +21,7 @@ defineProps<{
 }>()
 
 defineEmits<{
-  pick: [opt: string]
+  pick: [opt: string, index: number]
 }>()
 </script>
 
@@ -29,11 +30,11 @@ defineEmits<{
     <p>{{ clarify.question }}</p>
     <div class="options">
       <button
-        v-for="opt in clarify.options"
-        :key="opt"
+        v-for="(opt, idx) in clarify.options"
+        :key="`${opt}-${idx}`"
         type="button"
         :disabled="busy || !canReply"
-        @click="$emit('pick', opt)"
+        @click="$emit('pick', opt, idx)"
       >
         {{ opt }}
       </button>

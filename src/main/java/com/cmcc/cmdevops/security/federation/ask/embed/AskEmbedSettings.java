@@ -128,10 +128,16 @@ public class AskEmbedSettings {
                 "embedder", engine.name());
     }
 
-    /** 供知识库索引在启动/热更新时取嵌入器；未配置时返回 null（禁止本地哈希）。 */
+    /** 供知识库索引在启动/热更新时取嵌入器；未配置或探测失败时返回 null（禁止本地哈希，不拖垮启动）。 */
     public synchronized TermEmbedder requireEmbedderForMilvus() {
         if (embedder == null) {
-            rebuildEmbedder();
+            try {
+                rebuildEmbedder();
+            } catch (RuntimeException e) {
+                log.warn("嵌入探测失败，知识库语义检索暂不可用: {}", e.toString());
+                embedder = null;
+                dim = 0;
+            }
         }
         return embedder;
     }

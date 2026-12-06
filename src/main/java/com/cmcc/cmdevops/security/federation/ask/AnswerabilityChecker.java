@@ -33,13 +33,18 @@ public final class AnswerabilityChecker {
             gaps.addAll(context.warnings());
         }
         double coverage = coverage(context);
+        // ambiguous 必须先消歧，不能标成可答（否则 suggestion 会误写成「可继续生成 SQL」）
         boolean answerable = !context.concepts().isEmpty()
                 && !OntologyTools.STATUS_NO_MATCH.equals(context.status())
+                && !OntologyTools.STATUS_AMBIGUOUS.equals(context.status())
                 && coverage >= minConfidence
                 && context.unresolved().stream().noneMatch(u -> u.contains("没有映射表"));
         String suggestion;
         if (answerable) {
             suggestion = "本体覆盖足够，可继续生成 SQL";
+        } else if (OntologyTools.STATUS_AMBIGUOUS.equals(context.status())) {
+            String ambiguity = gaps.stream().filter(g -> g.startsWith("歧义")).findFirst().orElse("命中多个本体实体");
+            suggestion = "需要对齐消歧后再继续：" + ambiguity;
         } else if (context.concepts().isEmpty()) {
             List<String> labels = concepts.stream().map(ConceptSummary::labelZh).filter(s -> s != null && !s.isBlank())
                     .limit(6).toList();
