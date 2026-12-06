@@ -32,7 +32,10 @@ public class GatewayConfiguration {
     public VectorSearchClient vectorSearchClient(FederationProperties properties) {
         String uri = properties.getVector().getMilvusUri();
         if (uri != null && !uri.isBlank()) {
-            return new MilvusRestVectorSearchClient(uri);
+            return new MilvusRestVectorSearchClient(
+                    uri,
+                    properties.getVector().getMilvusUsername(),
+                    properties.getVector().getMilvusPassword());
         }
         return new InMemoryVectorSearchClient();
     }

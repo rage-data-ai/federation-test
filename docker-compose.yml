@@ -1,6 +1,7 @@
-# 一键全家桶：默认 MySQL + Trino + 网关；Milvus 用 --profile milvus
+# 一键：本地 MySQL + 网关；Trino 用远程（见 docker/trino/trinok8s.yaml）。
+# Milvus：--profile milvus
 # 用法：
-#   docker compose up -d --build
+#   TRINO_JDBC_URL=jdbc:trino://<节点IP>:30081 docker compose up -d --build
 #   docker compose --profile milvus up -d --build
 # 控制台：http://localhost:18080
 #
@@ -18,8 +19,10 @@ services:
       FEDERAL_DB_URL: jdbc:mysql://mysql:3306/federal?sslMode=DISABLED&allowPublicKeyRetrieval=true&characterEncoding=utf8
       FEDERAL_DB_USER: federation
       FEDERAL_DB_PASSWORD: federation
-      TRINO_JDBC_URL: jdbc:trino://trino:8080
-      TRINO_USER: federation
+      # 指向远程 Trino NodePort；勿再依赖本机 compose 的 trino 服务
+      TRINO_JDBC_URL: ${TRINO_JDBC_URL:-jdbc:trino://host.docker.internal:30081}
+      TRINO_USER: ${TRINO_USER:-federation}
+      TRINO_PASSWORD: ${TRINO_PASSWORD:-}
       # 默认空：知识向量用进程内索引。启用 milvus profile 时设 MILVUS_URI=http://milvus:19530
       MILVUS_URI: ${MILVUS_URI:-}
       FEDERATION_CORS_ORIGINS: "http://localhost:18080,http://localhost:5173,http://127.0.0.1:18080,http://127.0.0.1:5173"
@@ -36,13 +39,9 @@ services:
       # FEDERATION_ADMIN_PASSWORD: change-me-now
       # 调试 OpenAPI：SPRINGDOC_ENABLED=true
     volumes:
-      - ./docker/trino/catalog:/app/docker/trino/catalog
-      - ./docker/trino/kafka:/app/docker/trino/kafka
       - gateway-data:/app/data
     depends_on:
       mysql:
-        condition: service_healthy
-      trino:
         condition: service_healthy
 
 volumes:

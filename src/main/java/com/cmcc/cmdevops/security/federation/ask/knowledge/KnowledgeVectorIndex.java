@@ -18,6 +18,7 @@ import com.cmcc.cmdevops.security.federation.ask.embed.AskEmbedSettings;
 import com.cmcc.cmdevops.security.federation.ask.ontologytools.HashingTermEmbedder;
 import com.cmcc.cmdevops.security.federation.ask.ontologytools.TermEmbedder;
 import com.cmcc.cmdevops.security.federation.config.FederationProperties;
+import com.cmcc.cmdevops.security.federation.vector.MilvusRestClients;
 
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -53,13 +54,20 @@ public class KnowledgeVectorIndex {
         this.embedSettings = embedSettings;
         String uri = properties.getVector().getMilvusUri();
         boolean milvusEnabled = uri != null && !uri.isBlank();
-        this.milvus = milvusEnabled ? RestClient.builder().baseUrl(uri.strip()).build() : null;
+        this.milvus = milvusEnabled
+                ? MilvusRestClients.create(
+                        uri,
+                        properties.getVector().getMilvusUsername(),
+                        properties.getVector().getMilvusPassword())
+                : null;
         this.memory = milvusEnabled ? Map.of() : new ConcurrentHashMap<>();
         reloadEmbedder();
         if (milvusEnabled) {
+            String user = properties.getVector().getMilvusUsername();
             log.info(
-                    "知识库向量：Milvus={} embedder={} dim={}（dense_vector←question；无内存回退）",
+                    "知识库向量：Milvus={} auth={} embedder={} dim={}（dense_vector←question；无内存回退）",
                     uri.strip(),
+                    user == null || user.isBlank() ? "off" : user.strip(),
                     embedderName(),
                     dim);
         } else {

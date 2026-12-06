@@ -18,7 +18,7 @@ public class TrinoCatalogApplier {
     }
 
     public void apply(CatalogRecord record) {
-        if (!TrinoCatalogFactory.needsTrinoFile(record)) {
+        if (!TrinoCatalogFactory.needsTrinoCatalog(record)) {
             return;
         }
         try {

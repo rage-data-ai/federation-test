@@ -51,8 +51,9 @@ Docker Compose 分两套；**默认不启 Milvus**（`MILVUS_URI` 空则知识�
 
 | 文件 | 用途 |
 |------|------|
-| `docker-compose.yml` | 全家桶：MySQL + Trino + 网关（控制台打进镜像）；`--profile milvus` 加向量库 |
-| `docker-compose.deps.yml` | 只起依赖，本机再 `mvn spring-boot:run` / `npm run dev` |
+| `docker-compose.yml` | 本地 MySQL + 网关（控制台打进镜像）；Trino 连远程；`--profile milvus` 加向量库 |
+| `docker-compose.deps.yml` | 只起 MySQL（可选 Milvus），本机再 `mvn spring-boot:run` / `npm run dev` |
+| `docker/trino/trinok8s.yaml` | 远程 Trino（K8s NodePort 30081） |
 
 ```bash
 # 一键体验（打开 http://localhost:18080）
@@ -62,9 +63,10 @@ docker compose up -d --build
 docker compose --profile milvus up -d --build
 # 并设置 MILVUS_URI=http://milvus:19530（或本机 http://127.0.0.1:19530）
 
-# 本地开发只起依赖（MySQL :3307、Trino :8081）
+# 本地开发只起依赖（MySQL :3307；Trino 用远程 trinok8s）
 docker compose -f docker-compose.deps.yml up -d
 docker compose -f docker-compose.deps.yml --profile milvus up -d   # 可选
+# Trino：kubectl apply -f docker/trino/trinok8s.yaml 后设 TRINO_JDBC_URL=jdbc:trino://<节点IP>:30081
 ```
 
 Milvus 为单机嵌入式 etcd + 本地存储（`docker/milvus/`），不另起 etcd/minio。
@@ -177,7 +179,7 @@ SQL 以 `EXPLAIN` 开头时，前缀会原样下发给引擎。`/explain` 只返
 | `MILVUS_URI` | 默认 `http://127.0.0.1:19530`；知识库与 SQL `vector_search` 走 Milvus。设空可关（仅单测） |
 | `FEDERATION_ASK_EMBED_ENDPOINT` | 知识/术语嵌入（OpenAI 兼容）；未配置禁止本地哈希；HTTP 失败亦不回退哈希 |
 
-- Trino catalog 文件目录：`federation.trino.catalog-dir`（默认 `docker/trino/catalog`）。
+- Trino：远程部署见 `docker/trino/trinok8s.yaml`；catalog 权威在 MySQL（`fed_catalog`），网关 `CREATE/DROP CATALOG` 同步。详见 `docker/trino/README.md`。
 - Doris 走 MySQL 协议直连（默认端口 `9030`）。
 - Spark 路由已识别，PoC 未接执行器，调用返回 501。
 

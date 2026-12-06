@@ -1,4 +1,5 @@
-# 本地开发依赖（不含网关 / 控制台）：默认 MySQL + Trino；Milvus 用 profile 可选启用
+# 本地开发依赖（不含网关 / 控制台）：默认 MySQL；Milvus 用 profile 可选启用。
+# Trino 不在本机 compose 起，请用远程集群：docker/trino/trinok8s.yaml
 # 用法：
 #   docker compose -f docker-compose.deps.yml up -d
 #   docker compose -f docker-compose.deps.yml --profile milvus up -d
@@ -25,21 +26,6 @@ services:
       interval: 5s
       timeout: 5s
       retries: 20
-
-  trino:
-    image: trinodb/trino:476
-    ports:
-      - "8081:8080"
-    volumes:
-      - ./docker/trino/config.properties:/etc/trino/config.properties:ro
-      - ./docker/trino/catalog-store.properties:/etc/trino/catalog-store.properties:ro
-      - ./docker/trino/catalog:/etc/trino/catalog
-      - ./docker/trino/kafka:/etc/trino/kafka
-    healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/v1/info"]
-      interval: 10s
-      timeout: 5s
-      retries: 12
 
   # 单机嵌入式 etcd + 本地存储，不依赖外置 etcd/minio。
   # 固定本机已有的 v2.6.3，pull_policy=never，避免每次去拉新版本。

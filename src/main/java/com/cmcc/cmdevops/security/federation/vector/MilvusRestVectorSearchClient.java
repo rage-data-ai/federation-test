@@ -16,7 +16,11 @@ public class MilvusRestVectorSearchClient implements VectorSearchClient {
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     public MilvusRestVectorSearchClient(String baseUri) {
-        this.restClient = RestClient.builder().baseUrl(baseUri).build();
+        this(baseUri, null, null);
+    }
+
+    public MilvusRestVectorSearchClient(String baseUri, String username, String password) {
+        this.restClient = MilvusRestClients.create(baseUri, username, password);
     }
 
     @Override

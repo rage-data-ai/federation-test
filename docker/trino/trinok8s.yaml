@@ -1,0 +1,160 @@
+# Trino 单机 Coordinator（兼 worker）。Catalog 权威在联邦 MySQL，由网关 CREATE CATALOG。
+# kubectl apply -f docker/trino/trinok8s.yaml
+# 集群外：http://<任意节点IP>:30081   JDBC：jdbc:trino://<节点IP>:30081
+# 集群内：trino.federation.svc.cluster.local:8080
+
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: federation
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: trino-config
+  namespace: federation
+data:
+  config.properties: |
+    coordinator=true
+    node-scheduler.include-coordinator=true
+    http-server.http.port=8080
+    discovery.uri=http://localhost:8080
+    catalog.management=dynamic
+    catalog.store=file
+  catalog-store.properties: |
+    catalog.config-dir=/etc/trino/catalog
+  node.properties: |
+    node.environment=federation
+    node.data-dir=/data/trino
+    node.id=trino-coordinator-1
+  jvm.config: |
+    -server
+    -Xmx4G
+    -XX:+UseG1GC
+    -XX:MaxGCPauseMillis=500
+    -XX:+ExplicitGCInvokesConcurrent
+    -XX:+ExitOnOutOfMemoryError
+    -Djdk.attach.allowAttachSelf=true
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: trino-catalog
+  namespace: federation
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: trino-data
+  namespace: federation
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 10Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: trino
+  namespace: federation
+  labels:
+    app: trino
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: trino
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app: trino
+    spec:
+      nodeSelector:
+        kubernetes.io/arch: amd64
+      containers:
+        - name: trino
+          image: trinodb/trino:476
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+          volumeMounts:
+            - name: config
+              mountPath: /etc/trino/config.properties
+              subPath: config.properties
+              readOnly: true
+            - name: config
+              mountPath: /etc/trino/catalog-store.properties
+              subPath: catalog-store.properties
+              readOnly: true
+            - name: config
+              mountPath: /etc/trino/node.properties
+              subPath: node.properties
+              readOnly: true
+            - name: config
+              mountPath: /etc/trino/jvm.config
+              subPath: jvm.config
+              readOnly: true
+            - name: catalog
+              mountPath: /etc/trino/catalog
+            - name: data
+              mountPath: /data/trino
+          readinessProbe:
+            httpGet:
+              path: /v1/info
+              port: http
+            initialDelaySeconds: 20
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 12
+          livenessProbe:
+            httpGet:
+              path: /v1/info
+              port: http
+            initialDelaySeconds: 60
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: "500m"
+              memory: 2Gi
+            limits:
+              cpu: "2"
+              memory: 4Gi
+      volumes:
+        - name: config
+          configMap:
+            name: trino-config
+        - name: catalog
+          persistentVolumeClaim:
+            claimName: trino-catalog
+        - name: data
+          persistentVolumeClaim:
+            claimName: trino-data
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: trino
+  namespace: federation
+  labels:
+    app: trino
+spec:
+  # ClusterIP 仅集群内可达；集群外用 NodePort（或改 LoadBalancer / Ingress）
+  type: NodePort
+  selector:
+    app: trino
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+      nodePort: 38080

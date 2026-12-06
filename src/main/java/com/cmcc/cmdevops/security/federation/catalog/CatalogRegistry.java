@@ -9,6 +9,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
@@ -17,13 +19,19 @@ import com.cmcc.cmdevops.security.federation.metadata.MetadataStore;
 
 import jakarta.annotation.PostConstruct;
 
+/**
+ * 数据源注册表。权威存储在 {@link CatalogStore}（MySQL），
+ * 经 {@link TrinoCatalogApplier} 用 {@code CREATE/DROP CATALOG} 热加载到 Trino；
+ * 网关进程不再写 Trino 本地 properties 文件，便于多机部署。
+ */
 @Service
 public class CatalogRegistry {
+
+    private static final Logger log = LoggerFactory.getLogger(CatalogRegistry.class);
 
     private static final Set<String> DIRECT_TYPES = Set.of("mysql", "postgresql", "postgres", "clickhouse", "doris");
 
     private final CatalogStore catalogStore;
-    private final TrinoCatalogSync trinoCatalogSync;
     private final TrinoCatalogApplier trinoCatalogApplier;
     private final MetadataStore metadataStore;
     private final CatalogDataSourceRegistry dataSourceRegistry;
@@ -32,19 +40,17 @@ public class CatalogRegistry {
     @Autowired
     public CatalogRegistry(
             CatalogStore catalogStore,
-            TrinoCatalogSync trinoCatalogSync,
             TrinoCatalogApplier trinoCatalogApplier,
             MetadataStore metadataStore,
             CatalogDataSourceRegistry dataSourceRegistry) {
         this.catalogStore = catalogStore;
-        this.trinoCatalogSync = trinoCatalogSync;
         this.trinoCatalogApplier = trinoCatalogApplier;
         this.metadataStore = metadataStore;
         this.dataSourceRegistry = dataSourceRegistry;
     }
 
     public static CatalogRegistry inMemory() {
-        return new CatalogRegistry(new MemoryCatalogStore(), null, null, null, new CatalogDataSourceRegistry());
+        return new CatalogRegistry(new MemoryCatalogStore(), null, null, new CatalogDataSourceRegistry());
     }
 
     @PostConstruct
@@ -83,12 +89,7 @@ public class CatalogRegistry {
         catalogs.put(incoming.getName(), incoming);
         catalogStore.upsert(incoming);
         syncDirectPool(incoming);
-        if (trinoCatalogSync != null) {
-            trinoCatalogSync.write(incoming);
-        }
-        if (trinoCatalogApplier != null) {
-            trinoCatalogApplier.apply(incoming);
-        }
+        applyToTrino(incoming);
         return incoming;
     }
 
@@ -105,9 +106,6 @@ public class CatalogRegistry {
         }
         if (dataSourceRegistry != null) {
             dataSourceRegistry.remove(removed.getName());
-        }
-        if (trinoCatalogSync != null) {
-            trinoCatalogSync.delete(removed.getName());
         }
         if (trinoCatalogApplier != null) {
             trinoCatalogApplier.drop(removed.getName());
@@ -158,9 +156,26 @@ public class CatalogRegistry {
             normalizeRoute(record);
             catalogs.put(record.getName(), record);
             syncDirectPool(record);
-            if (trinoCatalogSync != null) {
-                trinoCatalogSync.write(record);
-            }
+            // Trino 侧可能是 memory/file 易失副本：每次启动用库里的定义重新 CREATE CATALOG
+            softApplyToTrino(record);
+        }
+    }
+
+    private void applyToTrino(CatalogRecord record) {
+        if (trinoCatalogApplier == null || !TrinoCatalogFactory.needsTrinoCatalog(record)) {
+            return;
+        }
+        trinoCatalogApplier.apply(record);
+    }
+
+    private void softApplyToTrino(CatalogRecord record) {
+        if (trinoCatalogApplier == null || !TrinoCatalogFactory.needsTrinoCatalog(record)) {
+            return;
+        }
+        try {
+            trinoCatalogApplier.apply(record);
+        } catch (RuntimeException e) {
+            log.warn("启动时同步 Trino catalog {} 失败（可稍后重试保存）: {}", record.getName(), rootMessage(e));
         }
     }
 
@@ -190,5 +205,13 @@ public class CatalogRegistry {
             return false;
         }
         return DIRECT_TYPES.contains(type.toLowerCase(Locale.ROOT));
+    }
+
+    private static String rootMessage(Throwable error) {
+        Throwable current = error;
+        while (current.getCause() != null && current.getCause() != current) {
+            current = current.getCause();
+        }
+        return current.getMessage() == null ? error.getMessage() : current.getMessage();
     }
 }

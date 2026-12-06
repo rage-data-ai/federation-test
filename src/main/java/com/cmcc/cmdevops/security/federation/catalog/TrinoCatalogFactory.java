@@ -11,12 +11,22 @@ public final class TrinoCatalogFactory {
     private TrinoCatalogFactory() {
     }
 
-    public static boolean needsTrinoFile(CatalogRecord record) {
+    /** 是否需要在 Trino 上 CREATE CATALOG（权威定义在 MySQL，不写网关本地文件）。 */
+    public static boolean needsTrinoCatalog(CatalogRecord record) {
         return record.getType() != null && !record.getType().isBlank();
     }
 
     public static String fileName(CatalogRecord record) {
         return record.getName().toLowerCase(Locale.ROOT) + ".properties";
+    }
+
+    /**
+     * Trino {@code catalog.store=file} 落盘路径。Kafka SASL 仍要求
+     * {@code kafka.config.resources} 指向可读文件；把 SASL 属性写进同一 catalog
+     * properties，并自引用该路径，避免网关再写 {@code /etc/trino/kafka/*}。
+     */
+    public static String catalogPropertiesContainerPath(CatalogRecord record) {
+        return "/etc/trino/catalog/" + fileName(record);
     }
 
     public static String dropCatalogSql(String name) {
@@ -134,9 +144,11 @@ public final class TrinoCatalogFactory {
                 : kafkaTables(schema, record.getExtra());
         text.append("kafka.table-names=").append(tables).append('\n');
         text.append("kafka.hide-internal-columns=false\n");
-        text.append("kafka.table-description-supplier=FILE\n");
         if (hasKafkaSasl(record)) {
-            text.append("kafka.config.resources=").append(kafkaClientContainerPath(record)).append('\n');
+            // SASL 只能经 kafka.config.resources 读文件；属性内联进 catalog properties，
+            // 自引用 Trino file-store 落盘路径，网关不再写独立 client 文件。
+            text.append(renderKafkaClientConfig(record));
+            text.append("kafka.config.resources=").append(catalogPropertiesContainerPath(record)).append('\n');
         }
         return text.toString();
     }
@@ -145,14 +157,6 @@ public final class TrinoCatalogFactory {
         return "kafka".equalsIgnoreCase(record.getType())
                 && record.getUsername() != null
                 && !record.getUsername().isBlank();
-    }
-
-    public static String kafkaClientFileName(CatalogRecord record) {
-        return record.getName().toLowerCase(Locale.ROOT) + "-client.properties";
-    }
-
-    public static String kafkaClientContainerPath(CatalogRecord record) {
-        return "/etc/trino/kafka/" + kafkaClientFileName(record);
     }
 
     public static String renderKafkaClientConfig(CatalogRecord record) {

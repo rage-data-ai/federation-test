@@ -136,8 +136,6 @@ public class FederationProperties {
         private String user = "federation";
         private String password = "";
         private int queryTimeoutSeconds = 120;
-        private String catalogDir = "docker/trino/catalog";
-        private String kafkaConfigDir = "docker/trino/kafka";
 
         public String getUrl() {
             return url;
@@ -169,22 +167,6 @@ public class FederationProperties {
 
         public void setQueryTimeoutSeconds(int queryTimeoutSeconds) {
             this.queryTimeoutSeconds = queryTimeoutSeconds;
-        }
-
-        public String getCatalogDir() {
-            return catalogDir;
-        }
-
-        public void setCatalogDir(String catalogDir) {
-            this.catalogDir = catalogDir;
-        }
-
-        public String getKafkaConfigDir() {
-            return kafkaConfigDir;
-        }
-
-        public void setKafkaConfigDir(String kafkaConfigDir) {
-            this.kafkaConfigDir = kafkaConfigDir;
         }
     }
 
@@ -431,6 +413,9 @@ public class FederationProperties {
     public static class Vector {
         private int defaultK = 10;
         private String milvusUri = "";
+        /** 空则不带鉴权头；开启 Milvus auth 时填用户名（默认常见为 root）。 */
+        private String milvusUsername = "";
+        private String milvusPassword = "";
 
         public int getDefaultK() {
             return defaultK;
@@ -446,6 +431,22 @@ public class FederationProperties {
 
         public void setMilvusUri(String milvusUri) {
             this.milvusUri = milvusUri;
+        }
+
+        public String getMilvusUsername() {
+            return milvusUsername;
+        }
+
+        public void setMilvusUsername(String milvusUsername) {
+            this.milvusUsername = milvusUsername;
+        }
+
+        public String getMilvusPassword() {
+            return milvusPassword;
+        }
+
+        public void setMilvusPassword(String milvusPassword) {
+            this.milvusPassword = milvusPassword;
         }
     }
 

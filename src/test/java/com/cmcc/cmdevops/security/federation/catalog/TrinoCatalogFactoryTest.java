@@ -112,11 +112,12 @@ class TrinoCatalogFactoryTest {
         String text = TrinoCatalogFactory.render(record);
         assertTrue(text.contains("kafka.nodes=192.168.1.10:9092"));
         assertTrue(text.contains("kafka.table-names=orders,events.clicks"));
-        assertTrue(text.contains("kafka.table-description-supplier=FILE"));
+        assertTrue(!text.contains("kafka.config.resources="));
+        assertTrue(!text.contains("kafka.table-description-supplier=FILE"));
     }
 
     @Test
-    void renderKafkaSaslClientConfig() {
+    void renderKafkaSaslInlinesIntoCatalogProperties() {
         CatalogRecord record = new CatalogRecord();
         record.setName("kafka81");
         record.setType("kafka");
@@ -126,11 +127,13 @@ class TrinoCatalogFactoryTest {
         record.setPassword("secret+value=");
         String text = TrinoCatalogFactory.render(record);
         assertTrue(text.contains("kafka.nodes=192.168.75.81:9093"));
-        assertTrue(text.contains("kafka.config.resources=/etc/trino/kafka/kafka81-client.properties"));
-        String client = TrinoCatalogFactory.renderKafkaClientConfig(record);
-        assertTrue(client.contains("security.protocol=SASL_PLAINTEXT"));
-        assertTrue(client.contains("sasl.mechanism=PLAIN"));
-        assertTrue(client.contains("username=\"kafka\""));
-        assertTrue(client.contains("password=\"secret+value=\""));
+        assertTrue(text.contains("security.protocol=SASL_PLAINTEXT"));
+        assertTrue(text.contains("sasl.mechanism=PLAIN"));
+        assertTrue(text.contains("username=\"kafka\""));
+        assertTrue(text.contains("password=\"secret+value=\""));
+        assertTrue(text.contains(
+                "kafka.config.resources=" + TrinoCatalogFactory.catalogPropertiesContainerPath(record)));
+        assertEquals("/etc/trino/catalog/kafka81.properties",
+                TrinoCatalogFactory.catalogPropertiesContainerPath(record));
     }
 }
