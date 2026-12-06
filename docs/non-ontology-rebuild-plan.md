@@ -1,6 +1,6 @@
 # 本体以外：删除 / 重构规划（AgentScope 编排版）
 
-状态：规划稿 v2（2026-12-05 Asia/Shanghai）  
+状态：阶段 0–2 已执行（2026-12-06 Asia/Shanghai）；阶段 3/4 部分完成（导航精简、起草 API 拆除）  
 前提：
 
 - 本体核已定：`docs/stardog-aligned-feature-list.md`（类/属性/关系/公理、P1/P2/P3 SPARQL、向量默认必存）

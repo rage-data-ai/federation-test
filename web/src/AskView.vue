@@ -1,11 +1,10 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import AskAnswerClarify from './components/ask/AskAnswerClarify.vue'
 import AskFeedback from './components/ask/AskFeedback.vue'
 import AskHistory from './components/ask/AskHistory.vue'
 import AskPrompts from './components/ask/AskPrompts.vue'
 import AskSuggestions from './components/ask/AskSuggestions.vue'
-import { listPublishedApps } from './api'
 import {
   SAMPLES,
   STAGE_LABEL,
@@ -14,50 +13,11 @@ import {
   useAskStream
 } from './composables/useAskStream'
 import { useAskLlmStatus } from './composables/useAskLlmStatus'
-import type { AskRunView, PublishedApp } from './types'
-import { errMessage } from './types'
-
-const BUILTIN_APP_ID = 'app-builtin-ask'
-
-const props = defineProps<{ appId?: string }>()
+import type { AskRunView } from './types'
 
 const { status, statusError, ready, needsKey, openLlmSettings } = useAskLlmStatus()
-/** 侧栏「智能问数」固定内置；从应用广场传入 appId 时锁定该应用。 */
-const selectedAppId = ref(props.appId?.trim() || BUILTIN_APP_ID)
-const publishedApps = ref<PublishedApp[]>([])
-const appError = ref('')
 const { turns, draft, busy, scroller, send, stop, clearTurns, restoreConversation, onKey } =
-  useAskStream(selectedAppId)
-
-const activeAppName = computed(() => {
-  const hit = publishedApps.value.find((app) => app.appId === selectedAppId.value)
-  if (hit) {
-    return hit.appName
-  }
-  return selectedAppId.value === BUILTIN_APP_ID ? '智能问数' : selectedAppId.value
-})
-const isCustomApp = computed(
-  () => !!selectedAppId.value && selectedAppId.value !== BUILTIN_APP_ID
-)
-
-watch(
-  () => props.appId,
-  (id) => {
-    const next = id?.trim() || BUILTIN_APP_ID
-    if (next !== selectedAppId.value) {
-      selectedAppId.value = next
-      clearTurns()
-    }
-  }
-)
-
-onMounted(async () => {
-  try {
-    publishedApps.value = await listPublishedApps()
-  } catch (e) {
-    appError.value = errMessage(e)
-  }
-})
+  useAskStream()
 
 const VIEWS = [
   { key: 'chat', label: '对话' },
@@ -96,8 +56,7 @@ function onConversationDeleted(conversationId: string) {
   <section class="ask" aria-labelledby="ask-title">
     <header class="module-head">
       <div class="head-main">
-        <h1 id="ask-title">{{ isCustomApp ? activeAppName : '智能问数' }}</h1>
-        <p v-if="isCustomApp" class="app-badge" aria-label="当前应用">已发布应用 · {{ selectedAppId }}</p>
+        <h1 id="ask-title">智能问数</h1>
         <nav class="views" aria-label="问数视图">
           <button
             v-for="item in VIEWS"
@@ -118,7 +77,6 @@ function onConversationDeleted(conversationId: string) {
         <button type="button" :disabled="busy || !turns.length" @click="startNewConversation">新对话</button>
       </div>
     </header>
-    <p v-if="appError" class="err pad" role="alert">{{ appError }}</p>
     <AskSuggestions v-if="view === 'suggestions'" />
     <AskPrompts v-else-if="view === 'prompts'" />
     <div v-show="view === 'chat'" class="chat-layout">
@@ -140,7 +98,7 @@ function onConversationDeleted(conversationId: string) {
     >
       <div v-if="!turns.length" class="welcome">
         <h2>智能问数</h2>
-        <p class="hint">用业务语言提问，系统按 本体 → 元数据 → SQL 的顺序检索、校验并执行，口径缺失时会先问你。</p>
+        <p class="hint">用业务语言提问：AgentScope 先对齐本体并扩 TBox 邻域，再生成只读 SQL 作答；口径缺失时会先澄清。</p>
         <p v-if="statusError" class="err" role="alert">{{ statusError }}</p>
         <p v-else-if="needsKey" class="err" role="status">
           已选择 {{ status?.model }}，还差 API Key。

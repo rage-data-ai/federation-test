@@ -1,35 +1,32 @@
 # 联邦问数
 
-跨源联邦查询网关上的对话式问数与可发布应用。
+跨源联邦查询网关上的对话式问数（AgentScope 编排）。
 
 ## Language
 
-**Flow（流程）**:
-一份可编辑的对话编排草稿：由节点与边组成的有向图，描述一次问数如何从用户问题走到答案或澄清。
-_Avoid_: Workflow, ChatFlow（产品对外可说 ChatFlow，代码与表结构用 Flow）, pipeline
+**AskRuntime（问数运行时）**:
+问数门面：概念对齐 → TBox 邻域 → AgentScope 工具循环 → 答案/澄清；对外 SSE 契约见 `docs/non-ontology-rebuild-plan.md`。
+_Avoid_: ChatFlow, AskService（已拆除）, pipeline
 
-**Flow Version（流程版本）**:
-某次发布时冻结的流程图快照；运行时只读版本，不读草稿。
-_Avoid_: revision, snapshot（除非特指备份）
+**AgentScope**:
+阿里 AgentScope Java；本仓库用 `ReActAgent` + DashScope 模型与白名单工具做问数编排。
+_Avoid_: Tinyflow, LangChain4j AiServices（问数主路径已退役）
 
-**Node（节点）**:
-流程里的一步，有类型与配置；执行后产生结果状态供边选择。
-_Avoid_: step（叙述可用，模型用 Node）, stage（现有 SSE 事件名，不等于节点类型）
+**Align（对齐）**:
+把自然语言问题命中到本体类/属性/关系（含必存术语向量）。
+_Avoid_: retrieve-only, RAG-only
 
-**Edge（边）**:
-节点之间的有向连接，可带条件（如 `continue` / `answered` / `clarify` / `default`）。
-
-**App（应用）**:
-面向使用者的问数入口：绑定一条流程，有名称与说明；草稿态不可对外跑正式流量。
-_Avoid_: bot, agent（本仓库里 agent 仅指 LLM 工具会话，不是应用）
-
-**App Release（应用发布）**:
-应用的一次上线：钉死某个 Flow Version，之后对话按该版本执行。
-_Avoid_: deploy, ship
-
-**Builtin Ask（内置问数）**:
-与当前硬编码问数等价的节点类型：知识库 → 本体 → 元数据 → SQL 洞察；作为默认可发布流程的主体。
-_Avoid_: AskService（实现类名，不是领域词）
+**TBox 邻域**:
+以种子类为中心的 SPARQL 扩邻域（层级/关系/属性）。
 
 **Run（问数回合）**:
-一次用户提问及其流水线结果；可归入 Conversation，并可选归入某个 App。
+一次用户提问及其流水线结果；可归入 Conversation。
+
+**Conversation（对话）**:
+同一用户的多轮问数序列，用 conversationId 串联。
+
+**本体（Ontology）**:
+类 / 属性 / 关系 / 公理；控制台与 SPARQL P1/P2/P3 路径。
+
+**数据源（Catalog）**:
+联邦可查询的外部库连接配置。

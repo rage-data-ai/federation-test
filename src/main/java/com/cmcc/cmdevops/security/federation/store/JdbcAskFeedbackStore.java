@@ -14,7 +14,7 @@ import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.jdbc.support.KeyHolder;
 import org.springframework.stereotype.Component;
 
-import com.cmcc.cmdevops.security.federation.ask.AskService.Turn;
+import com.cmcc.cmdevops.security.federation.ask.Turn;
 import com.cmcc.cmdevops.security.federation.ask.feedback.AskFeedbackStore;
 import com.cmcc.cmdevops.security.federation.ask.feedback.AskRun;
 import com.cmcc.cmdevops.security.federation.ask.feedback.AskSuggestion;

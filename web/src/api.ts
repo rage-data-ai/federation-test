@@ -16,19 +16,14 @@ import type {
   AuthMe,
   AuthSession,
   CatalogRecord,
-  ChatApp,
   DraftResult,
   ExampleItem,
-  FlowDraft,
-  FlowGraph,
-  FlowTemplate,
   EmbedConfig,
   LlmConfig,
   LlmStatus,
   LlmTestResult,
   MetadataTable,
   OntologyBundle,
-  PublishedApp,
   QueryResult,
   UserAccount,
   UserPatch
@@ -370,18 +365,14 @@ export type { DraftResult }
 
 export type SseHandler = (name: string, data: unknown) => void
 
-export function draftOntology(body: unknown, onEvent: SseHandler) {
-  return postEvents('/api/v1/ontology/draft', body, onEvent)
+/** 旧「按表起草」入口已拆除；保留函数签名避免控制台旧 composable 编译失败。 */
+export async function draftOntology(_body: unknown, _onEvent: SseHandler): Promise<void> {
+  throw new Error('按表起草 API 已移除，请用类/属性/关系/公理建模')
 }
 
 /** POST /api/v1/ask，按 SSE 事件回调 onEvent(name, data)，流结束后 resolve。 */
 export function askStream(body: unknown, onEvent: SseHandler, signal?: AbortSignal) {
   return postEvents('/api/v1/ask', body, onEvent, signal)
-}
-
-/** 编排预览：可读草稿/脏图；SSE 含 node_start(inputs)/node_finish(durationMs,outputs)。 */
-export function askPreviewStream(body: unknown, onEvent: SseHandler, signal?: AbortSignal) {
-  return postEvents('/api/v1/ask/preview', body, onEvent, signal)
 }
 
 /** 廉价可回答性预检（不跑 LLM / SQL）。 */
@@ -397,96 +388,6 @@ export function askAnswerable(question: string) {
     method: 'POST',
     body: JSON.stringify({ question })
   })
-}
-
-export function listFlowTemplates() {
-  return request<FlowTemplate[]>('/api/v1/flows/templates')
-}
-
-export type FlowNodePortDto = {
-  name: string
-  label: string
-  description: string
-  dataType?: string
-  fields?: FlowNodePortDto[]
-}
-
-export type FlowNodePortsCatalogDto = {
-  sysVars: Array<{ path: string; label: string }>
-  ports: Record<
-    string,
-    {
-      inputs: FlowNodePortDto[]
-      outputs: FlowNodePortDto[]
-      defaultInputs: Record<string, unknown>
-    }
-  >
-}
-
-/** 节点入参/出参目录（后端 FlowNodePorts 为权威）。 */
-export function getFlowNodePorts() {
-  return request<FlowNodePortsCatalogDto>('/api/v1/flows/node-ports')
-}
-
-export function listFlows() {
-  return request<FlowDraft[]>('/api/v1/flows')
-}
-
-export function getFlow(id: string) {
-  return request<FlowDraft>(`/api/v1/flows/${encodeURIComponent(id)}`)
-}
-
-export function createFlow(body: { name?: string; template?: string }) {
-  return request<FlowDraft>('/api/v1/flows', { method: 'POST', body: JSON.stringify(body) })
-}
-
-export function updateFlow(id: string, body: { name?: string; graph?: FlowGraph }) {
-  return request<FlowDraft>(`/api/v1/flows/${encodeURIComponent(id)}`, {
-    method: 'PUT',
-    body: JSON.stringify(body)
-  })
-}
-
-export function publishFlow(id: string) {
-  return request<{ id: string; flowId: string; version: number }>(
-    `/api/v1/flows/${encodeURIComponent(id)}/publish`,
-    { method: 'POST', body: '{}' }
-  )
-}
-
-export function listApps() {
-  return request<ChatApp[]>('/api/v1/apps')
-}
-
-export function listPublishedApps() {
-  return request<PublishedApp[]>('/api/v1/apps/published')
-}
-
-export function getApp(id: string) {
-  return request<ChatApp>(`/api/v1/apps/${encodeURIComponent(id)}`)
-}
-
-export function createApp(body: { name?: string; description?: string; flowId?: string; template?: string }) {
-  return request<ChatApp>('/api/v1/apps', { method: 'POST', body: JSON.stringify(body) })
-}
-
-export function updateApp(id: string, body: { name?: string; description?: string; flowId?: string }) {
-  return request<ChatApp>(`/api/v1/apps/${encodeURIComponent(id)}`, {
-    method: 'PUT',
-    body: JSON.stringify(body)
-  })
-}
-
-/** 软删除（归档）；内置「智能问数」会 400。 */
-export function deleteApp(id: string) {
-  return request<ChatApp>(`/api/v1/apps/${encodeURIComponent(id)}`, { method: 'DELETE' })
-}
-
-export function publishApp(id: string, flowVersionId?: string) {
-  return request<{ id: number; appId: string; flowVersionId: string; publishedAt: number }>(
-    `/api/v1/apps/${encodeURIComponent(id)}/publish`,
-    { method: 'POST', body: JSON.stringify({ flowVersionId: flowVersionId || null }) }
-  )
 }
 
 export function listAskConversations(limit?: number) {

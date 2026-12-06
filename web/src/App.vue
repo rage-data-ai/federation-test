@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, provide, reactive, ref, type Component } from 'vue'
-// askAppId：从「应用广场 / 问数应用」打开对话时带上已发布应用 id
 import {
   ApiError,
   authChangePassword,
@@ -27,13 +26,10 @@ import {
   refreshAccessToken,
   setAccessToken
 } from './auth'
-import AppsView from './AppsView.vue'
 import AskView from './AskView.vue'
 import DatasourceView from './DatasourceView.vue'
-import KnowledgeView from './KnowledgeView.vue'
 import LoginView from './LoginView.vue'
 import OntologyShell from './OntologyShell.vue'
-import PublishedAppsView from './PublishedAppsView.vue'
 import SetupView from './SetupView.vue'
 import UsersView from './UsersView.vue'
 import { AGENT_MODELS, findModel } from './models'
@@ -77,10 +73,7 @@ const MODULES: ModuleDef[] = [
     icon: '◈',
     children: ONTOLOGY_CHILDREN
   },
-  { key: 'knowledge', label: '知识库', short: '知识', icon: '▣', component: KnowledgeView },
   { key: 'ask', label: '智能问数', short: '问数', icon: '✦', component: AskView },
-  { key: 'plaza', label: '应用广场', short: '广场', icon: '▦', component: PublishedAppsView },
-  { key: 'apps', label: '问数应用', short: '编排', icon: '◇', component: AppsView },
   { key: 'users', label: '用户管理', short: '用户', icon: '☺', component: UsersView, adminOnly: true }
 ]
 
@@ -91,13 +84,6 @@ const ALL_KEYS = [
 const saved = localStorage.getItem('module')
 const active = ref(ALL_KEYS.includes(saved || '') ? (saved as string) : 'datasource')
 const ontologyOpen = ref(active.value.startsWith('ontology'))
-const askAppId = ref('')
-function openAskApp(appId: string) {
-  askAppId.value = appId
-  active.value = 'ask'
-  localStorage.setItem('module', 'ask')
-}
-
 const showLlm = ref(false)
 const llmDialog = ref<HTMLElement | null>(null)
 const llm = ref<LlmStatus | LlmConfig | null>(null)
@@ -526,10 +512,6 @@ async function testLlmConfig() {
 }
 
 function open(key: string) {
-  if (key === 'ask') {
-    // 侧栏点「智能问数」始终进内置应用，不沿用广场选中的 appId
-    askAppId.value = ''
-  }
   if (key === 'ontology') {
     ontologyOpen.value = !ontologyOpen.value
     if (!active.value.startsWith('ontology')) {
@@ -626,13 +608,7 @@ function cycleTheme() {
 
     <main id="main-stage" class="stage" tabindex="-1">
       <KeepAlive>
-        <AskView v-if="activeKey === 'ask'" :key="askAppId || 'ask-builtin'" :app-id="askAppId" />
-        <PublishedAppsView
-          v-else-if="activeKey === 'plaza'"
-          :key="'plaza'"
-          @open-app="openAskApp"
-        />
-        <AppsView v-else-if="activeKey === 'apps'" :key="'apps'" @open-app="openAskApp" />
+        <AskView v-if="activeKey === 'ask'" :key="'ask'" />
         <OntologyShell
           v-else-if="ontologyChild"
           :key="activeKey"

@@ -3,7 +3,7 @@ package com.cmcc.cmdevops.security.federation.ask.prompt;
 import java.util.Set;
 
 /**
- * 问数补充提示词。基础规则在 {@link com.cmcc.cmdevops.security.federation.ask.AskService} 常量里；
+ * 问数补充提示词。基础规则由 AgentScope 系统提示与工具约定；
  * 这里存可维护的全局 / 个人补充段，compose 时接在基础规则之后（基础优先）。
  * <p>
  * 与 Hermes Agent 持久记忆的对应关系：

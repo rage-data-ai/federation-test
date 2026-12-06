@@ -1,12 +1,9 @@
 package com.cmcc.cmdevops.security.federation.api;
 
-import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -17,8 +14,6 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
-
 import com.cmcc.cmdevops.security.federation.ontology.OntologyModel.Attribute;
 import com.cmcc.cmdevops.security.federation.ontology.OntologyModel.Code;
 import com.cmcc.cmdevops.security.federation.ontology.OntologyModel.Concept;
@@ -27,9 +22,6 @@ import com.cmcc.cmdevops.security.federation.ontology.OntologyModel.Relation;
 import com.cmcc.cmdevops.security.federation.ontology.OntologyModel.Snapshot;
 import com.cmcc.cmdevops.security.federation.ontology.OntologyDiffService;
 import com.cmcc.cmdevops.security.federation.ontology.OntologyDiffService.DiffReport;
-import com.cmcc.cmdevops.security.federation.ontology.OntologyDraftService;
-import com.cmcc.cmdevops.security.federation.ontology.OntologyDraftService.DraftRequest;
-import com.cmcc.cmdevops.security.federation.ontology.OntologyDraftService.DraftResult;
 import com.cmcc.cmdevops.security.federation.ontology.OntologyHealthService;
 import com.cmcc.cmdevops.security.federation.ontology.OntologyHealthService.HealthReport;
 import com.cmcc.cmdevops.security.federation.ontology.OntologyNlQueryService;
@@ -43,19 +35,15 @@ import com.cmcc.cmdevops.security.federation.ontology.OntologyRepository;
 import com.cmcc.cmdevops.security.federation.ontology.OntologyStore;
 import com.cmcc.cmdevops.security.federation.ontology.OntologyVersionService;
 import com.cmcc.cmdevops.security.federation.security.GatewayRole;
-import com.cmcc.cmdevops.security.federation.security.GatewayUser;
 import com.cmcc.cmdevops.security.federation.security.RequireRole;
 
 @RestController
 @RequestMapping("/api/v1/ontology")
 public class OntologyController {
 
-    private static final Logger log = LoggerFactory.getLogger(OntologyController.class);
-    private static final long DRAFT_TIMEOUT_MS = 15 * 60 * 1000L;
     private static final MediaType TURTLE = new MediaType("text", "turtle", StandardCharsets.UTF_8);
 
     private final OntologyRepository repository;
-    private final OntologyDraftService draftService;
     private final OntologyStore store;
     private final OntologyVersionService versions;
     private final OntologyHealthService health;
@@ -64,12 +52,16 @@ public class OntologyController {
     private final OntologyQueryBuilderService queryBuilderService;
     private final OntologyNlQueryService nlQueryService;
 
-    public OntologyController(OntologyRepository repository, OntologyDraftService draftService,
-            OntologyStore store, OntologyVersionService versions, OntologyHealthService health,
-            OntologyDiffService diff, OntologyQueryService queryService,
-            OntologyQueryBuilderService queryBuilderService, OntologyNlQueryService nlQueryService) {
+    public OntologyController(
+            OntologyRepository repository,
+            OntologyStore store,
+            OntologyVersionService versions,
+            OntologyHealthService health,
+            OntologyDiffService diff,
+            OntologyQueryService queryService,
+            OntologyQueryBuilderService queryBuilderService,
+            OntologyNlQueryService nlQueryService) {
         this.repository = repository;
-        this.draftService = draftService;
         this.store = store;
         this.versions = versions;
         this.health = health;
@@ -223,47 +215,6 @@ public class OntologyController {
     @GetMapping("/versions/{id}/diff")
     public DiffReport versionDiff(@PathVariable("id") String id) {
         return diff.diffVersionToCurrent(id);
-    }
-
-    @RequireRole(GatewayRole.ADMIN)
-    @PostMapping(value = "/draft", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
-    public SseEmitter draft(@RequestBody DraftRequest body) {
-        SseEmitter emitter = new SseEmitter(DRAFT_TIMEOUT_MS);
-        GatewayUser user = GatewayUser.current();
-        Thread.ofVirtual().name("draft-", 0).start(() -> {
-            GatewayUser.set(user);
-            try {
-                try {
-                    OntologyVersionService.VersionInfo checkpoint =
-                            versions.create(body != null && body.subject() != null ? "pre-draft-" + body.subject() : "pre-draft");
-                    if (checkpoint != null) {
-                        send(emitter, "phase", Map.of(
-                                "name", "checkpoint",
-                                "message", "已保存回滚点 " + checkpoint.id(),
-                                "versionId", checkpoint.id()));
-                    }
-                } catch (RuntimeException checkpointError) {
-                    log.warn("起草前自动版本失败: {}", checkpointError.getMessage());
-                }
-                DraftResult result = draftService.draft(body, phase -> send(emitter, "phase", phase));
-                send(emitter, "result", result);
-            } catch (RuntimeException e) {
-                log.warn("本体起草失败: {}", e.getMessage());
-                send(emitter, "error", Map.of("message", AskController.safeClientMessage(e)));
-            } finally {
-                emitter.complete();
-                GatewayUser.clear();
-            }
-        });
-        return emitter;
-    }
-
-    private static void send(SseEmitter emitter, String event, Object data) {
-        try {
-            emitter.send(SseEmitter.event().name(event).data(data, MediaType.APPLICATION_JSON));
-        } catch (IOException | IllegalStateException e) {
-            log.debug("起草进度已断开: {}", e.getMessage());
-        }
     }
 
     @RequireRole(GatewayRole.ADMIN)

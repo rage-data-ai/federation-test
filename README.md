@@ -2,9 +2,9 @@
 
 按《跨源联邦查询应用技术选型 v2》的推荐方案实现：**Java 自研轻量网关 + Trino 联邦主引擎**。
 
-问数正在升级为可配置 ChatFlow：流程草稿 → 发布版本 → 应用发布；详见 `docs/chatflow.md` 与 `GLOSSARY.md`。
+问数编排为 **AgentScope Java + DashScope**（`AskRuntime`：align → tbox → 工具循环 → answer）。本体三条路径见 `docs/stardog-aligned-feature-list.md`；非本体拆除规划见 `docs/non-ontology-rebuild-plan.md`。
 
-网关负责鉴权、审计、配额、结果缓存、SQL 解析改写和智能路由；跨源 JOIN 交给 Trino。能单源执行的查询不走联邦。控制台另提供**本体驱动的智能问数**（知识库短路 → Ontology → Metadata → DataInsight），并支持评价入库、补充提示词与建议去向。
+网关负责鉴权、审计、配额、结果缓存、SQL 解析改写和智能路由；跨源 JOIN 交给 Trino。控制台提供本体管理与智能问数，并支持评价、补充提示词与建议。
 
 ## 架构
 
@@ -15,8 +15,8 @@ HTTP /api/v1/query  ·  /api/v1/ask (SSE)
 ┌────────────────── 自研网关（Java 21 / Spring Boot） ──────────────────┐
 │ Bearer 鉴权 / 配额 / 审计 / 结果缓存                                    │
 │ Calcite 解析 · Kafka 落湖映射 · vector_search() 两阶段召回            │
-│ 路由：单源直连 MySQL/PG/CK/Doris → 跨源 Trino → Spark（未接入，501）   │
-│ 本体（Jena TDB2）· 元数据 · LangChain4j 问数编排                      │
+│ 路由：单源直连 MySQL/PG/CK/Doris → 跨源 Trino                         │
+│ 本体（Jena TDB2）· 元数据 · AgentScope 问数编排（DashScope）          │
 └───────────────┬───────────────────┬──────────────────────────────────┘
                 │                   │
          直连 JDBC              Trino

@@ -8,8 +8,8 @@ import java.util.UUID;
 import java.util.regex.Pattern;
 
 import com.cmcc.cmdevops.security.federation.ask.AskListener;
-import com.cmcc.cmdevops.security.federation.ask.AskService.AskRequest;
-import com.cmcc.cmdevops.security.federation.ask.AskService.Turn;
+import com.cmcc.cmdevops.security.federation.ask.AskRequest;
+import com.cmcc.cmdevops.security.federation.ask.Turn;
 import com.cmcc.cmdevops.security.federation.ask.MetadataVerifier.MetadataReport;
 import com.cmcc.cmdevops.security.federation.ask.MetadataVerifier.TableInfo;
 import com.cmcc.cmdevops.security.federation.ask.OntologyTools.BusinessContext;

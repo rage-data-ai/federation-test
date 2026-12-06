@@ -1,5 +1,6 @@
 package com.cmcc.cmdevops.security.federation.ask.runtime;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -12,7 +13,7 @@ import org.springframework.stereotype.Service;
 
 import com.cmcc.cmdevops.security.federation.ask.AnswerabilityChecker;
 import com.cmcc.cmdevops.security.federation.ask.AskListener;
-import com.cmcc.cmdevops.security.federation.ask.AskService.AskRequest;
+import com.cmcc.cmdevops.security.federation.ask.AskRequest;
 import com.cmcc.cmdevops.security.federation.ask.OntologyTools;
 import com.cmcc.cmdevops.security.federation.ask.OntologyTools.BusinessContext;
 import com.cmcc.cmdevops.security.federation.ask.OntologyTools.ConceptView;
@@ -30,7 +31,6 @@ import io.agentscope.core.tool.Toolkit;
 
 /**
  * AgentScope 问数编排门面：align → tbox →（可选）ReActAgent 工具循环 → answer。
- * 对应 {@code docs/non-ontology-rebuild-plan.md} 阶段 1。
  */
 @Service
 public class AskRuntime {
@@ -59,6 +59,26 @@ public class AskRuntime {
         this.tools = new AskAgentTools(ontologyTools, views, ontologyQuery, queryService, mapper);
     }
 
+    /** 廉价可回答性预检（不调用 LLM、不执行 SQL）。 */
+    public AnswerabilityChecker.Answerability answerability(String question) {
+        BusinessContext context = ontologyTools.businessContext(question, Set.of());
+        AnswerabilityChecker.Answerability result =
+                AnswerabilityChecker.check(context, ontologyTools.listConcepts(), askConfig.getMinConfidence());
+        List<String> uncovered = AnswerabilityChecker.uncoveredPhrases(question, context);
+        if (!uncovered.isEmpty() && !result.answerable()) {
+            List<String> gaps = new ArrayList<>(result.gaps());
+            gaps.add("可能未覆盖：" + String.join("、", uncovered));
+            return new AnswerabilityChecker.Answerability(
+                    result.answerable(),
+                    result.coverage(),
+                    result.status(),
+                    result.matchedTerms(),
+                    gaps,
+                    result.suggestion());
+        }
+        return result;
+    }
+
     public void ask(AskRequest request, AskListener listener) {
         if (request == null || request.question() == null || request.question().isBlank()) {
             throw new IllegalArgumentException("问题不能为空");
@@ -78,16 +98,23 @@ public class AskRuntime {
         AnswerabilityChecker.Answerability answerability =
                 AnswerabilityChecker.check(context, ontologyTools.listConcepts(), askConfig.getMinConfidence());
         if (!answerability.answerable() || OntologyTools.STATUS_NO_MATCH.equals(context.status())) {
-            listener.emit("clarify", Map.of(
-                    "message", answerability.suggestion() == null ? "未能对齐到本体概念，请换个说法或补充实体" : answerability.suggestion(),
-                    "candidates", answerability.matchedTerms() == null ? List.of() : answerability.matchedTerms(),
-                    "gaps", answerability.gaps() == null ? List.of() : answerability.gaps()));
+            listener.emit(
+                    "clarify",
+                    Map.of(
+                            "message",
+                            answerability.suggestion() == null
+                                    ? "未能对齐到本体概念，请换个说法或补充实体"
+                                    : answerability.suggestion(),
+                            "candidates",
+                            answerability.matchedTerms() == null ? List.of() : answerability.matchedTerms(),
+                            "gaps",
+                            answerability.gaps() == null ? List.of() : answerability.gaps()));
             return;
         }
         if (OntologyTools.STATUS_AMBIGUOUS.equals(context.status())) {
-            listener.emit("clarify", Map.of(
-                    "message", "问题命中多个本体概念，请明确指哪一个",
-                    "candidates", context.matches()));
+            listener.emit(
+                    "clarify",
+                    Map.of("message", "问题命中多个本体概念，请明确指哪一个", "candidates", context.matches()));
             return;
         }
 
@@ -109,23 +136,33 @@ public class AskRuntime {
         listener.emit("tbox", tbox);
 
         if (!models.configured()) {
-            listener.emit("clarify", Map.of(
-                    "message", "已完成概念对齐与 TBox 邻域；请配置 DashScope（模型 apiKey + qwen-*）以生成 SQL 并作答",
-                    "candidates", seeds));
-            listener.emit("answer", Map.of(
-                    "text", "对齐状态=" + context.status() + "，种子类=" + seeds + "。未配置 AgentScope/DashScope，已跳过 SQL。",
-                    "partial", true));
+            listener.emit(
+                    "clarify",
+                    Map.of(
+                            "message",
+                            "已完成概念对齐与 TBox 邻域；请配置 DashScope（模型 apiKey + qwen-*）以生成 SQL 并作答",
+                            "candidates",
+                            seeds));
+            listener.emit(
+                    "answer",
+                    Map.of(
+                            "text",
+                            "对齐状态=" + context.status() + "，种子类=" + seeds + "。未配置 AgentScope/DashScope，已跳过 SQL。",
+                            "partial",
+                            true));
             return;
         }
 
         try {
             Toolkit toolkit = new Toolkit();
             toolkit.registerTool(tools);
-            String system = """
+            String system =
+                    """
                     你是联邦问数助手。必须使用工具：先确认对齐结果，再 class_neighborhood 扩邻域，\
                     需要数据时用 run_readonly_sql 执行 SELECT（表名 catalog.schema.table），最后用中文简洁回答。\
                     禁止编造未工具返回的数字。种子类：%s
-                    """.formatted(String.join(", ", seeds));
+                    """
+                            .formatted(String.join(", ", seeds));
             try (ReActAgent agent = ReActAgent.builder()
                     .name("ask-runtime")
                     .sysPrompt(system)
@@ -133,15 +170,15 @@ public class AskRuntime {
                     .toolkit(toolkit)
                     .maxIters(8)
                     .build()) {
-                RuntimeContext ctx = RuntimeContext.builder()
-                        .sessionId(runId)
-                        .userId("ask")
-                        .build();
+                RuntimeContext ctx =
+                        RuntimeContext.builder().sessionId(runId).userId("ask").build();
                 Msg reply = agent.call(question, ctx).block();
                 String text = reply == null ? "" : reply.getTextContent();
                 listener.emit("agent", Map.of("thought", text == null ? "" : text));
                 Map<String, Object> answer = new LinkedHashMap<>();
-                answer.put("text", text == null || text.isBlank() ? "（模型未返回文本，请查看 sql/tbox 事件）" : text);
+                answer.put(
+                        "text",
+                        text == null || text.isBlank() ? "（模型未返回文本，请查看 sql/tbox 事件）" : text);
                 if (tools.lastSqlResult() != null) {
                     answer.put("rows", tools.lastSqlResult().rows());
                     answer.put("columns", tools.lastSqlResult().columns());

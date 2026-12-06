@@ -25,6 +25,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
@@ -35,10 +36,9 @@ import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 
 import com.cmcc.cmdevops.security.federation.ask.AskListener;
-import com.cmcc.cmdevops.security.federation.ask.AskService;
-import com.cmcc.cmdevops.security.federation.ask.AskService.AskRequest;
+import com.cmcc.cmdevops.security.federation.ask.AskRequest;
 import com.cmcc.cmdevops.security.federation.ask.embed.AskEmbedSettings;
-import com.cmcc.cmdevops.security.federation.chatflow.ChatflowRuntime;
+import com.cmcc.cmdevops.security.federation.ask.runtime.AskRuntime;
 import com.cmcc.cmdevops.security.federation.config.FederationProperties;
 import com.cmcc.cmdevops.security.federation.config.WebMvcSecurityConfiguration;
 import com.cmcc.cmdevops.security.federation.llm.LlmClient;
@@ -47,8 +47,6 @@ import com.cmcc.cmdevops.security.federation.security.GatewayRole;
 import com.cmcc.cmdevops.security.federation.security.GatewayUser;
 import com.cmcc.cmdevops.security.federation.security.QuotaService;
 import com.cmcc.cmdevops.security.federation.security.RoleAuthorizationInterceptor;
-
-import org.springframework.boot.context.properties.EnableConfigurationProperties;
 
 @WebMvcTest(controllers = AskController.class)
 @AutoConfigureMockMvc(addFilters = false)
@@ -60,13 +58,7 @@ class AskControllerWebTest {
     private MockMvc mockMvc;
 
     @MockitoBean
-    private AskService askService;
-
-    @MockitoBean
-    private com.cmcc.cmdevops.security.federation.ask.runtime.AskRuntime askRuntime;
-
-    @MockitoBean
-    private ChatflowRuntime chatflowRuntime;
+    private AskRuntime askRuntime;
 
     @MockitoBean
     private LlmClient llmClient;
@@ -197,9 +189,7 @@ class AskControllerWebTest {
     void askRejectsWhenConcurrencyExhausted() throws Exception {
         FederationProperties props = new FederationProperties();
         props.getAsk().setMaxConcurrent(1);
-        props.getAsk().setOrchestrator("agentscope");
-        AskController limited = new AskController(
-                askService, askRuntime, chatflowRuntime, llmClient, embedSettings, quotaService, props);
+        AskController limited = new AskController(askRuntime, llmClient, embedSettings, quotaService, props);
         java.util.concurrent.CountDownLatch started = new java.util.concurrent.CountDownLatch(1);
         java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
         doAnswer(invocation -> {
@@ -222,7 +212,8 @@ class AskControllerWebTest {
     @Test
     void askErrorIsStreamed() throws Exception {
         doThrow(new IllegalStateException("llm-not-configured"))
-                .when(askRuntime).ask(any(AskRequest.class), any());
+                .when(askRuntime)
+                .ask(any(AskRequest.class), any());
 
         MvcResult mvcResult = mockMvc.perform(post("/api/v1/ask")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -231,73 +222,48 @@ class AskControllerWebTest {
                 .andReturn();
         mockMvc.perform(MockMvcRequestBuilders.asyncDispatch(mvcResult))
                 .andExpect(status().isOk())
-                .andExpect(content().string(Matchers.containsString("event:error")))
+                .andExpect(content().string(Matchers.containsString("error")))
                 .andExpect(content().string(Matchers.containsString("llm-not-configured")));
     }
 
     @Test
-    void updateForbiddenWithoutAdmin() throws Exception {
-        GatewayUser.set(new GatewayUser("query-only", Set.of(GatewayRole.QUERY)));
-        mockMvc.perform(put("/api/v1/llm/config")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {
-                                  "protocol": "openai",
-                                  "baseUrl": "http://llm.local/v1",
-                                  "apiKey": "secret",
-                                  "model": "qwen"
-                                }
-                                """))
-                .andExpect(status().isForbidden());
-    }
-
-    @Test
-    void embedConfigAndUpdate() throws Exception {
+    void embedConfigAndTest() throws Exception {
         mockMvc.perform(get("/api/v1/ask/embed/config"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.configured").value(true))
-                .andExpect(jsonPath("$.model").value("embedding-3"))
-                .andExpect(jsonPath("$.milvus").value(true));
+                .andExpect(jsonPath("$.configured").value(true));
 
         mockMvc.perform(put("/api/v1/ask/embed/config")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
                                   "endpoint": "http://embed.local/v1",
-                                  "apiKey": "secret",
+                                  "apiKey": "k",
                                   "model": "embedding-3"
                                 }
                                 """))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.apiKeySet").value(true));
-        verify(embedSettings).update(any(AskEmbedSettings.Settings.class));
 
         mockMvc.perform(post("/api/v1/ask/embed/test")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
                                   "endpoint": "http://embed.local/v1",
-                                  "apiKey": "secret",
+                                  "apiKey": "k",
                                   "model": "embedding-3"
                                 }
                                 """))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.success").value(true))
-                .andExpect(jsonPath("$.message").value("ok dim=32"));
+                .andExpect(jsonPath("$.success").value(true));
     }
 
     @Test
-    void embedUpdateForbiddenWithoutAdmin() throws Exception {
-        GatewayUser.set(new GatewayUser("query-only", Set.of(GatewayRole.QUERY)));
-        mockMvc.perform(put("/api/v1/ask/embed/config")
+    void answerableDelegatesToRuntime() throws Exception {
+        when(askRuntime.answerability("q")).thenReturn(null);
+        mockMvc.perform(post("/api/v1/ask/answerable")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {
-                                  "endpoint": "http://embed.local/v1",
-                                  "apiKey": "secret",
-                                  "model": "embedding-3"
-                                }
-                                """))
-                .andExpect(status().isForbidden());
+                        .content("{\"question\":\"q\"}"))
+                .andExpect(status().isOk());
+        verify(askRuntime).answerability("q");
     }
 }

@@ -11,7 +11,6 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import com.cmcc.cmdevops.security.federation.ask.AskService.AskRequest;
 import com.cmcc.cmdevops.security.federation.ask.runtime.AgentScopeModelFactory;
 import com.cmcc.cmdevops.security.federation.ask.runtime.AskRuntime;
 import com.cmcc.cmdevops.security.federation.config.FederationProperties;
@@ -37,7 +36,6 @@ class AskRuntimeTest {
         OntologyQueryService queryService = new OntologyQueryService(store, 100);
         OntologyTools tools = new OntologyTools(repository, queryService, 4);
         FederationProperties properties = new FederationProperties();
-        properties.getAsk().setOrchestrator("agentscope");
         properties.getLlm().setApiKey("");
         properties.getLlm().setModel("qwen-plus");
         AgentScopeModelFactory models = new AgentScopeModelFactory(properties, new MemoryLlmSettingsStore());
