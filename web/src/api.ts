@@ -16,7 +16,6 @@ import type {
   AuthMe,
   AuthSession,
   CatalogRecord,
-  DraftResult,
   ExampleItem,
   EmbedConfig,
   LlmConfig,
@@ -361,14 +360,7 @@ export function getOntologyVersionDiff(id: string) {
   return request<OntologyDiffReport>(`/api/v1/ontology/versions/${encodeURIComponent(id)}/diff`)
 }
 
-export type { DraftResult }
-
 export type SseHandler = (name: string, data: unknown) => void
-
-/** 旧「按表起草」入口已拆除；保留函数签名避免控制台旧 composable 编译失败。 */
-export async function draftOntology(_body: unknown, _onEvent: SseHandler): Promise<void> {
-  throw new Error('按表起草 API 已移除，请用类/属性/关系/公理建模')
-}
 
 /** POST /api/v1/ask，按 SSE 事件回调 onEvent(name, data)，流结束后 resolve。 */
 export function askStream(body: unknown, onEvent: SseHandler, signal?: AbortSignal) {

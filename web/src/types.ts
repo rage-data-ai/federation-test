@@ -174,26 +174,6 @@ export type OntologyBundle = {
   [key: string]: unknown
 }
 
-export type DraftResult = {
-  concepts?: number
-  attributes?: number
-  relations?: number
-  codes?: number
-  definedConcepts?: number
-  [key: string]: unknown
-}
-
-export type DraftStep = {
-  key: string
-  label: string
-}
-
-export type DraftLogEntry = {
-  status: string
-  text: string
-  notes: string[]
-}
-
 export type OntologyMatch = {
   name: string
   matchedText?: string
