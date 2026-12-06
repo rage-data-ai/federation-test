@@ -5,7 +5,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -17,10 +16,18 @@ import com.cmcc.cmdevops.security.federation.ask.AskRequest;
 import com.cmcc.cmdevops.security.federation.ask.OntologyTools;
 import com.cmcc.cmdevops.security.federation.ask.OntologyTools.BusinessContext;
 import com.cmcc.cmdevops.security.federation.ask.OntologyTools.ConceptView;
+import com.cmcc.cmdevops.security.federation.ask.SqlGuard;
+import com.cmcc.cmdevops.security.federation.ask.SqlScopeBuilder;
+import com.cmcc.cmdevops.security.federation.ask.feedback.AskFeedbackStore;
+import com.cmcc.cmdevops.security.federation.ask.feedback.AskRunRecorder;
+import com.cmcc.cmdevops.security.federation.ask.knowledge.AskKnowledgeService;
 import com.cmcc.cmdevops.security.federation.ask.ontologytools.OntologyEntityViews;
+import com.cmcc.cmdevops.security.federation.ask.prompt.AskPromptService;
 import com.cmcc.cmdevops.security.federation.config.FederationProperties;
+import com.cmcc.cmdevops.security.federation.metadata.MetadataStore;
 import com.cmcc.cmdevops.security.federation.ontology.OntologyQueryService;
 import com.cmcc.cmdevops.security.federation.ontology.OntologySparqlTemplates;
+import com.cmcc.cmdevops.security.federation.security.GatewayUser;
 import com.cmcc.cmdevops.security.federation.service.QueryService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
@@ -30,12 +37,15 @@ import io.agentscope.core.message.Msg;
 import io.agentscope.core.tool.Toolkit;
 
 /**
- * AgentScope 问数编排门面：align → tbox →（可选）ReActAgent 工具循环 → answer。
+ * AgentScope 问数编排门面：落库 → align → tbox →（可选知识短路）→ ReActAgent → answer。
  */
 @Service
 public class AskRuntime {
 
     private static final Logger log = LoggerFactory.getLogger(AskRuntime.class);
+
+    /** 知识短路默认阈值：偏保守，避免假阳性直接作答。 */
+    private static final double DEFAULT_KNOWLEDGE_SHORT_CIRCUIT = 0.92;
 
     private final OntologyTools ontologyTools;
     private final OntologyEntityViews views;
@@ -43,6 +53,9 @@ public class AskRuntime {
     private final AgentScopeModelFactory models;
     private final FederationProperties.Ask askConfig;
     private final AskAgentTools tools;
+    private final AskFeedbackStore feedbackStore;
+    private final AskPromptService prompts;
+    private final AskKnowledgeService knowledge;
 
     public AskRuntime(
             OntologyTools ontologyTools,
@@ -50,13 +63,21 @@ public class AskRuntime {
             QueryService queryService,
             AgentScopeModelFactory models,
             FederationProperties properties,
-            ObjectMapper mapper) {
+            ObjectMapper mapper,
+            AskFeedbackStore feedbackStore,
+            MetadataStore metadataStore,
+            AskKnowledgeService knowledge,
+            AskPromptService prompts) {
         this.ontologyTools = ontologyTools;
         this.ontologyQuery = ontologyQuery;
         this.views = new OntologyEntityViews(ontologyQuery);
         this.models = models;
         this.askConfig = properties.getAsk();
-        this.tools = new AskAgentTools(ontologyTools, views, ontologyQuery, queryService, mapper);
+        this.feedbackStore = feedbackStore;
+        this.knowledge = knowledge;
+        this.prompts = prompts;
+        this.tools = new AskAgentTools(
+                ontologyTools, views, ontologyQuery, queryService, mapper, metadataStore, knowledge, prompts);
     }
 
     /** 廉价可回答性预检（不调用 LLM、不执行 SQL）。 */
@@ -83,22 +104,37 @@ public class AskRuntime {
         if (request == null || request.question() == null || request.question().isBlank()) {
             throw new IllegalArgumentException("问题不能为空");
         }
-        String question = request.question().strip();
-        String runId = UUID.randomUUID().toString().replace("-", "");
-        listener.emit("run", Map.of("runId", runId, "orchestrator", "agentscope"));
+        AskRunRecorder recorder = new AskRunRecorder(
+                request, GatewayUser.current().name(), listener, System.currentTimeMillis());
+        try {
+            runAsk(request.question().strip(), recorder);
+        } catch (RuntimeException e) {
+            recorder.failed(e);
+            recorder.emit("error", Map.of("message", e.getMessage() == null ? e.toString() : e.getMessage()));
+        } finally {
+            saveRun(recorder);
+        }
+    }
+
+    private void runAsk(String question, AskRunRecorder recorder) {
+        Map<String, Object> run = new LinkedHashMap<>();
+        run.put("runId", recorder.id());
+        run.put("conversationId", recorder.conversationId());
+        run.put("orchestrator", "agentscope");
+        recorder.emit("run", run);
 
         BusinessContext context = ontologyTools.businessContext(question, Set.of());
         Map<String, Object> align = new LinkedHashMap<>();
         align.put("status", context.status());
         align.put("confidence", context.confidence());
         align.put("hits", context.matches());
-        listener.emit("align", align);
-        tools.bind(listener, context);
+        recorder.emit("align", align);
+        tools.bind(recorder, context);
 
         AnswerabilityChecker.Answerability answerability =
                 AnswerabilityChecker.check(context, ontologyTools.listConcepts(), askConfig.getMinConfidence());
         if (!answerability.answerable() || OntologyTools.STATUS_NO_MATCH.equals(context.status())) {
-            listener.emit(
+            recorder.emit(
                     "clarify",
                     Map.of(
                             "message",
@@ -112,9 +148,21 @@ public class AskRuntime {
             return;
         }
         if (OntologyTools.STATUS_AMBIGUOUS.equals(context.status())) {
-            listener.emit(
+            recorder.emit(
                     "clarify",
                     Map.of("message", "问题命中多个本体概念，请明确指哪一个", "candidates", context.matches()));
+            return;
+        }
+
+        SqlGuard.Scope scope = SqlScopeBuilder.from(context);
+        if (scope.tables().isEmpty()) {
+            recorder.emit(
+                    "clarify",
+                    Map.of(
+                            "message",
+                            "命中概念没有表映射，无法执行 SQL。请先在本体中为相关类配置 catalog.schema.table。",
+                            "candidates",
+                            context.concepts().stream().map(ConceptView::name).toList()));
             return;
         }
 
@@ -133,20 +181,26 @@ public class AskRuntime {
             tbox.put("relations", List.of());
             tbox.put("attributes", List.of());
         }
-        listener.emit("tbox", tbox);
+        recorder.emit("tbox", tbox);
+
+        if (tryKnowledgeShortCircuit(question, recorder)) {
+            return;
+        }
 
         if (!models.configured()) {
-            listener.emit(
+            recorder.emit(
                     "clarify",
                     Map.of(
                             "message",
                             "已完成概念对齐与 TBox 邻域；请配置 DashScope（模型 apiKey + qwen-*）以生成 SQL 并作答",
                             "candidates",
                             seeds));
-            listener.emit(
+            recorder.emit(
                     "answer",
                     Map.of(
                             "text",
+                            "对齐状态=" + context.status() + "，种子类=" + seeds + "。未配置 AgentScope/DashScope，已跳过 SQL。",
+                            "answer",
                             "对齐状态=" + context.status() + "，种子类=" + seeds + "。未配置 AgentScope/DashScope，已跳过 SQL。",
                             "partial",
                             true));
@@ -156,13 +210,15 @@ public class AskRuntime {
         try {
             Toolkit toolkit = new Toolkit();
             toolkit.registerTool(tools);
-            String system =
+            String base =
                     """
-                    你是联邦问数助手。必须使用工具：先确认对齐结果，再 class_neighborhood 扩邻域，\
-                    需要数据时用 run_readonly_sql 执行 SELECT（表名 catalog.schema.table），最后用中文简洁回答。\
+                    你是联邦问数助手。必须使用工具：写 SQL 前用 verify_metadata 核对表列；\
+                    可用 class_neighborhood / search_knowledge；需要数据时用 run_readonly_sql 执行 SELECT\
+                    （表名必须 catalog.schema.table，且仅限映射表：%s）。\
                     禁止编造未工具返回的数字。种子类：%s
                     """
-                            .formatted(String.join(", ", seeds));
+                            .formatted(String.join(", ", scope.tables()), String.join(", ", seeds));
+            String system = prompts == null ? base : prompts.compose(base);
             try (ReActAgent agent = ReActAgent.builder()
                     .name("ask-runtime")
                     .sysPrompt(system)
@@ -171,23 +227,88 @@ public class AskRuntime {
                     .maxIters(8)
                     .build()) {
                 RuntimeContext ctx =
-                        RuntimeContext.builder().sessionId(runId).userId("ask").build();
+                        RuntimeContext.builder().sessionId(recorder.id()).userId("ask").build();
                 Msg reply = agent.call(question, ctx).block();
                 String text = reply == null ? "" : reply.getTextContent();
-                listener.emit("agent", Map.of("thought", text == null ? "" : text));
+                recorder.emit("agent", Map.of("thought", text == null ? "" : text));
                 Map<String, Object> answer = new LinkedHashMap<>();
-                answer.put(
-                        "text",
-                        text == null || text.isBlank() ? "（模型未返回文本，请查看 sql/tbox 事件）" : text);
+                String body = text == null || text.isBlank() ? "（模型未返回文本，请查看 sql/tbox 事件）" : text;
+                answer.put("text", body);
+                answer.put("answer", body);
                 if (tools.lastSqlResult() != null) {
                     answer.put("rows", tools.lastSqlResult().rows());
                     answer.put("columns", tools.lastSqlResult().columns());
+                    if (tools.lastSqlResult().rows() != null) {
+                        answer.put("rowCount", tools.lastSqlResult().rows().size());
+                    }
                 }
-                listener.emit("answer", answer);
+                recorder.emit("answer", answer);
             }
         } catch (RuntimeException e) {
             log.warn("AgentScope 问数失败: {}", e.toString());
-            listener.emit("error", Map.of("message", e.getMessage() == null ? e.toString() : e.getMessage()));
+            recorder.emit("error", Map.of("message", e.getMessage() == null ? e.toString() : e.getMessage()));
+        }
+    }
+
+    /** @return true 表示已直接作答，跳过 Agent */
+    private boolean tryKnowledgeShortCircuit(String question, AskRunRecorder recorder) {
+        if (knowledge == null) {
+            return false;
+        }
+        try {
+            List<AskKnowledgeService.Match> matches =
+                    knowledge.search(question, AskKnowledgeService.DEFAULT_TOP_K);
+            if (matches.isEmpty()) {
+                return false;
+            }
+            List<Map<String, Object>> hits = new ArrayList<>();
+            for (AskKnowledgeService.Match match : matches) {
+                Map<String, Object> hit = new LinkedHashMap<>();
+                hit.put("id", match.knowledge().id());
+                hit.put("score", match.score());
+                hit.put("question", match.knowledge().question());
+                hit.put(
+                        "answer",
+                        match.knowledge().answerPair() == null
+                                ? null
+                                : match.knowledge().answerPair().answer());
+                hits.add(hit);
+            }
+            recorder.emit("knowledge", Map.of("hits", hits, "matches", hits));
+            AskKnowledgeService.Match best = matches.get(0);
+            if (best.score() < DEFAULT_KNOWLEDGE_SHORT_CIRCUIT) {
+                return false;
+            }
+            String text = best.knowledge().answerPair() == null
+                    ? ""
+                    : best.knowledge().answerPair().answer();
+            if (text == null || text.isBlank()) {
+                return false;
+            }
+            Map<String, Object> answer = new LinkedHashMap<>();
+            answer.put("text", text);
+            answer.put("answer", text);
+            answer.put("fromKnowledge", true);
+            answer.put("knowledgeId", best.knowledge().id());
+            if (best.knowledge().answerPair() != null && best.knowledge().answerPair().sql() != null) {
+                answer.put("sql", best.knowledge().answerPair().sql());
+            }
+            recorder.emit("answer", answer);
+            return true;
+        } catch (RuntimeException e) {
+            log.debug("知识短路检索跳过: {}", e.toString());
+            return false;
+        }
+    }
+
+    private void saveRun(AskRunRecorder recorder) {
+        if (feedbackStore == null) {
+            return;
+        }
+        try {
+            feedbackStore.saveRun(recorder.toRun(System.currentTimeMillis()));
+        } catch (RuntimeException e) {
+            log.warn("问数记录保存失败 runId={}: {}", recorder.id(), e.toString());
         }
     }
 }

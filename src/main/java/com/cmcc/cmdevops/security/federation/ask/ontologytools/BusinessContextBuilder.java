@@ -40,7 +40,7 @@ public final class BusinessContextBuilder {
     private final PgvectorTermRetriever pgvector;
 
     public BusinessContextBuilder(OntologyRepository repository, OntologyPathFinder pathFinder, OntologyEntityViews views) {
-        this(repository, pathFinder, views, new HashingTermEmbedder(), (OntologyEmbeddingStore) null, null);
+        this(repository, pathFinder, views, null, (OntologyEmbeddingStore) null, null);
     }
 
     public BusinessContextBuilder(
@@ -85,7 +85,8 @@ public final class BusinessContextBuilder {
         this.repository = repository;
         this.pathFinder = pathFinder;
         this.views = views;
-        this.termEmbedder = termEmbedder == null ? new HashingTermEmbedder() : termEmbedder;
+        // null = 未配置嵌入 endpoint：只做字面 / n-gram，禁止哈希假向量
+        this.termEmbedder = termEmbedder;
         this.embeddingStore = embeddingStore;
         this.pgvector = pgvector;
     }
@@ -113,11 +114,14 @@ public final class BusinessContextBuilder {
         if (!exclusive && question != null && !question.isBlank()) {
             List<Match> literal = match(question, lexicon, warnings);
             List<Match> semantic = new ArrayList<>();
-            if (pgvector != null && pgvector.enabled()) {
-                semantic.addAll(pgvector.retrieve(question, lexicon, termEmbedder, 8));
-            }
-            if (semantic.isEmpty()) {
-                semantic.addAll(EmbeddingTermRetriever.retrieve(question, lexicon, termEmbedder, embeddingStore, 8));
+            if (termEmbedder != null) {
+                if (pgvector != null && pgvector.enabled()) {
+                    semantic.addAll(pgvector.retrieve(question, lexicon, termEmbedder, 8));
+                }
+                if (semantic.isEmpty()) {
+                    semantic.addAll(
+                            EmbeddingTermRetriever.retrieve(question, lexicon, termEmbedder, embeddingStore, 8));
+                }
             }
             matches = preferLiteralThenSemantic(literal, semantic);
             if (matches.isEmpty()) {

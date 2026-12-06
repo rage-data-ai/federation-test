@@ -52,4 +52,25 @@ class OntologyEmbeddingIndexerTest {
             store.close();
         }
     }
+
+    @Test
+    void reindexSkipsWhenEmbedderMissing(@TempDir Path dir) {
+        OntologyStore store = OntologyStore.inMemory();
+        try {
+            OntologyRepository repository = new OntologyRepository(store);
+            repository.saveConcept(new Concept(
+                    "Alert", "告警", "Alert", List.of(), "归并后的安全事件",
+                    null, "db.alert", null, false));
+            OntologyEmbeddingIndexer indexer = new OntologyEmbeddingIndexer(
+                    repository,
+                    (TermEmbedder) null,
+                    new FileOntologyEmbeddingStore(dir.resolve("emb")),
+                    PgvectorTermRetriever.disabled());
+            OntologyEmbeddingIndex index = indexer.reindex();
+            assertEquals(0, index.size());
+            assertEquals("none", index.embedderName());
+        } finally {
+            store.close();
+        }
+    }
 }

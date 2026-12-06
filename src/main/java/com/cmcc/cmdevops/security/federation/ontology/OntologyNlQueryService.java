@@ -17,8 +17,10 @@ import com.cmcc.cmdevops.security.federation.llm.LlmClient;
 import com.cmcc.cmdevops.security.federation.ontology.OntologyQueryService.SparqlResult;
 
 /**
- * 路径 P3：Voicebox 式 NL → 概念对齐 → SPARQL → 执行。
- * 有可用 LLM 时生成受限 SELECT；否则按命中类落模板邻域查询。
+ * 路径 P3：NL → 概念对齐 → 受限 SPARQL → 执行。
+ * 与问数主路径共用 DashScope 配置（经 {@link LlmClient}）；生成结果一律过
+ * {@link OntologySparqlGuard}。LLM 不可用或失败时回落类邻域模板 / 澄清。
+ * 问数主路径仍走 AgentScope + 联邦 SQL，不与本服务混用。
  */
 @Service
 public class OntologyNlQueryService {

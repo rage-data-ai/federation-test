@@ -44,7 +44,7 @@ public class OntologyEmbeddingIndexer {
             OntologyEmbeddingStore store,
             PgvectorTermRetriever pgvector) {
         this.repository = repository;
-        this.embedder = embedder == null ? new HashingTermEmbedder() : embedder;
+        this.embedder = embedder;
         this.store = store;
         this.pgvector = pgvector;
     }
@@ -54,8 +54,12 @@ public class OntologyEmbeddingIndexer {
         reindex();
     }
 
-    /** 从当前 Snapshot 重建并持久化术语向量。 */
+    /** 从当前 Snapshot 重建并持久化术语向量。未配嵌入 endpoint 时跳过（禁止哈希）。 */
     public OntologyEmbeddingIndex reindex() {
+        if (embedder == null) {
+            log.warn("未配置嵌入 endpoint，跳过本体术语向量重建（禁止本地哈希）");
+            return OntologyEmbeddingIndex.rebuild(List.of(), null, null);
+        }
         List<Term> lexicon = BusinessContextBuilder.lexicon(repository.snapshot());
         OntologyEmbeddingIndex.clearMemoryCache();
         OntologyEmbeddingIndex index = OntologyEmbeddingIndex.rebuild(lexicon, embedder, store);

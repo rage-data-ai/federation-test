@@ -450,8 +450,8 @@ public class FederationProperties {
     }
 
     public static class Llm {
-        /** openai 或 anthropic */
-        private String protocol = "openai";
+        /** dashscope（默认问数）/ openai / anthropic；均由 AgentScope 客户端实现 */
+        private String protocol = "dashscope";
         private String baseUrl = "";
         private String apiKey = "";
         private String model = "";
@@ -460,7 +460,14 @@ public class FederationProperties {
         private int timeoutSeconds = 180;
 
         public boolean isConfigured() {
-            return !baseUrl.isBlank() && !model.isBlank();
+            if (model.isBlank()) {
+                return false;
+            }
+            // DashScope 可用官方默认端点，不必填 baseUrl
+            if ("dashscope".equalsIgnoreCase(protocol)) {
+                return true;
+            }
+            return !baseUrl.isBlank();
         }
 
         public String getProtocol() {
@@ -570,7 +577,7 @@ public class FederationProperties {
         private String pgvectorUrl = "";
         private String pgvectorUsername = "";
         private String pgvectorPassword = "";
-        /** pgvector 列维度；默认对齐 {@code HashingTermEmbedder.DEFAULT_DIM}。 */
+        /** pgvector 列维度；须与真实嵌入模型维度一致（默认 256，仅作占位）。 */
         private int pgvectorDimensions = 256;
         /**
          * ANN 索引：{@code none}/{@code exact}（精确扫描）、{@code ivfflat}、{@code hnsw}（默认）。

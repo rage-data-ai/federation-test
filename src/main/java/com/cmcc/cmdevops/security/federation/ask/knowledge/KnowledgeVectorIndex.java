@@ -77,30 +77,32 @@ public class KnowledgeVectorIndex {
         this.memory = milvus == null ? new ConcurrentHashMap<>() : Map.of();
     }
 
-    /** 嵌入配置变更后重建；维度/schema 变化时下次写入会重建 Milvus 集合。 */
+    /** 嵌入配置变更后重建；维度/schema 变化时下次写入会重建 Milvus 集合。未配 endpoint 时 embedder=null（禁止哈希）。 */
     public synchronized void reloadEmbedder() {
         collectionReady = false;
-        if (milvus == null) {
-            TermEmbedder next = embedSettings == null
-                    ? embedder
-                    : (embedSettings.configured()
-                            ? embedSettings.requireEmbedderForMilvus()
-                            : embedSettings.hashingFallback());
-            if (next == null) {
-                next = new HashingTermEmbedder();
+        if (embedSettings == null) {
+            if (embedder == null) {
+                this.dim = 0;
+                log.warn("知识库嵌入未配置：禁止本地哈希，语义检索不可用");
+            } else {
+                this.dim = dimOf(embedder.embed("dimension-probe"));
             }
-            this.embedder = next;
-            this.dim = dimOf(next.embed("dimension-probe"));
             return;
         }
-        if (embedSettings == null || !embedSettings.configured()) {
+        if (!embedSettings.configured()) {
             this.embedder = null;
             this.dim = 0;
-            log.warn("已启用 Milvus，但嵌入尚未配置：请在控制台「模型」填写嵌入接口与模型名");
+            log.warn(
+                    "{}嵌入尚未配置：请在控制台「模型」填写嵌入接口与模型名（禁止本地哈希）",
+                    milvus == null ? "" : "已启用 Milvus，但");
             return;
         }
         TermEmbedder next = embedSettings.requireEmbedderForMilvus();
         this.embedder = next;
+        if (next == null) {
+            this.dim = 0;
+            return;
+        }
         this.dim = embedSettings.dim() > 0 ? embedSettings.dim() : dimOf(next.embed("dimension-probe"));
         log.info("知识库嵌入已更新 embedder={} dim={}", embedderName(), dim);
     }
@@ -120,6 +122,9 @@ public class KnowledgeVectorIndex {
     public void upsert(AskKnowledge item) {
         if (item == null) {
             throw new IllegalArgumentException("知识不能为空");
+        }
+        if (embedder == null) {
+            throw new IllegalStateException("嵌入模型未配置：请打开控制台左侧「模型」，填写嵌入接口地址与模型名（禁止本地哈希）");
         }
         String question = item.question() == null ? "" : item.question();
         String answer = item.answerPair() == null || item.answerPair().answer() == null
@@ -187,6 +192,9 @@ public class KnowledgeVectorIndex {
     }
 
     public List<Hit> search(String question, int limit) {
+        if (embedder == null) {
+            return List.of();
+        }
         float[] query = embed(question);
         if (milvus == null) {
             return memorySearch(query, limit);

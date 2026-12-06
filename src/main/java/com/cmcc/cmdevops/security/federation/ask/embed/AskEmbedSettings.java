@@ -10,7 +10,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import com.cmcc.cmdevops.security.federation.ask.knowledge.KnowledgeVectorIndex;
-import com.cmcc.cmdevops.security.federation.ask.ontologytools.HashingTermEmbedder;
 import com.cmcc.cmdevops.security.federation.ask.ontologytools.HttpTermEmbedder;
 import com.cmcc.cmdevops.security.federation.ask.ontologytools.TermEmbedder;
 import com.cmcc.cmdevops.security.federation.config.FederationProperties;
@@ -106,7 +105,7 @@ public class AskEmbedSettings {
         requireConfigured();
         syncProperties();
         // 探测维度；失败则不落库
-        rebuildEmbedder(true);
+        rebuildEmbedder();
         store.write(current);
         if (knowledgeVectors != null) {
             knowledgeVectors.ifAvailable(KnowledgeVectorIndex::reloadEmbedder);
@@ -120,7 +119,7 @@ public class AskEmbedSettings {
         if (blank(trial.endpoint())) {
             throw new IllegalArgumentException("请填写嵌入接口地址");
         }
-        TermEmbedder engine = httpEmbedder(trial, true);
+        TermEmbedder engine = httpEmbedder(trial);
         float[] vector = engine.embed("ping");
         return Map.of(
                 "success", true,
@@ -129,10 +128,10 @@ public class AskEmbedSettings {
                 "embedder", engine.name());
     }
 
-    /** 供知识库索引在启动/热更新时取嵌入器；未配置时返回 null。 */
+    /** 供知识库索引在启动/热更新时取嵌入器；未配置时返回 null（禁止本地哈希）。 */
     public synchronized TermEmbedder requireEmbedderForMilvus() {
         if (embedder == null) {
-            rebuildEmbedder(false);
+            rebuildEmbedder();
         }
         return embedder;
     }
@@ -140,10 +139,8 @@ public class AskEmbedSettings {
     private void apply(Settings settings, boolean fromStore) {
         current = overlay(fromStore ? new Settings("", "", "") : current, settings);
         syncProperties();
-        boolean milvus = properties.getVector().getMilvusUri() != null
-                && !properties.getVector().getMilvusUri().isBlank();
         try {
-            rebuildEmbedder(milvus && configured());
+            rebuildEmbedder();
         } catch (RuntimeException e) {
             // 启动时密钥失效/欠费不应拖垮网关；控制台可改配后再测。
             log.warn("嵌入初始化失败，请在控制台「模型」中重新配置: {}", e.toString());
@@ -152,13 +149,13 @@ public class AskEmbedSettings {
         }
     }
 
-    private void rebuildEmbedder(boolean strictHttp) {
+    private void rebuildEmbedder() {
         if (!configured()) {
             embedder = null;
             dim = 0;
             return;
         }
-        TermEmbedder engine = httpEmbedder(current, strictHttp);
+        TermEmbedder engine = httpEmbedder(current);
         float[] probe = engine.embed("dimension-probe");
         embedder = engine;
         dim = probe == null ? 0 : probe.length;
@@ -205,17 +202,13 @@ public class AskEmbedSettings {
         return new Settings(saved.endpoint().strip(), key, model);
     }
 
-    private static TermEmbedder httpEmbedder(Settings settings, boolean noHashFallback) {
+    /** HTTP 失败禁止回退本地哈希。 */
+    private static TermEmbedder httpEmbedder(Settings settings) {
         return new HttpTermEmbedder(
                 settings.endpoint(),
                 settings.apiKey(),
                 blank(settings.model()) ? "embedding-3" : settings.model(),
-                !noHashFallback);
-    }
-
-    /** 无 Milvus 时的本地回退（单测/开发）。 */
-    public TermEmbedder hashingFallback() {
-        return new HashingTermEmbedder();
+                false);
     }
 
     private static boolean blank(String value) {

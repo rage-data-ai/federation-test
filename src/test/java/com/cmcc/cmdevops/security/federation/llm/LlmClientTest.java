@@ -5,12 +5,16 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.List;
+
 import org.junit.jupiter.api.Test;
 
 import com.cmcc.cmdevops.security.federation.config.FederationProperties;
-
-import dev.langchain4j.data.message.AiMessage;
 import com.cmcc.cmdevops.security.federation.llm.LlmClient.Settings;
+
+import io.agentscope.core.message.TextBlock;
+import io.agentscope.core.message.ThinkingBlock;
+import io.agentscope.core.model.ChatResponse;
 
 class LlmClientTest {
 
@@ -42,10 +46,27 @@ class LlmClientTest {
     }
 
     @Test
+    void acceptsDashscopeProtocolWithoutBaseUrl() {
+        MemoryLlmSettingsStore store = new MemoryLlmSettingsStore();
+        FederationProperties.Llm config = new FederationProperties.Llm();
+        LlmClient client = new LlmClient(config, store);
+        client.update(new Settings("dashscope", "", "sk-test", "qwen-plus"));
+        assertEquals("dashscope", config.getProtocol());
+        assertEquals("qwen-plus", config.getModel());
+        assertTrue(config.isConfigured());
+    }
+
+    @Test
     void emptyAnswerUsesJsonInsideThinking() {
-        AiMessage message = AiMessage.builder().thinking("先看列 {\"attributes\":[]}").build();
-        assertEquals("先看列 {\"attributes\":[]}", LlmClient.replyText(message));
-        assertEquals("{\"attributes\":[]}", LlmClient.replyText(AiMessage.from("{\"attributes\":[]}")));
+        ChatResponse thinkingOnly = ChatResponse.builder()
+                .content(List.of(ThinkingBlock.builder().thinking("先看列 {\"attributes\":[]}").build()))
+                .build();
+        assertEquals("先看列 {\"attributes\":[]}", LlmClient.replyText(thinkingOnly));
+
+        ChatResponse withText = ChatResponse.builder()
+                .content(List.of(TextBlock.builder().text("{\"attributes\":[]}").build()))
+                .build();
+        assertEquals("{\"attributes\":[]}", LlmClient.replyText(withText));
     }
 
     @Test

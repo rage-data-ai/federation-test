@@ -10,7 +10,7 @@ _Avoid_: ChatFlow, AskService（已拆除）, pipeline
 
 **AgentScope**:
 阿里 AgentScope Java；本仓库用 `ReActAgent` + DashScope 模型与白名单工具做问数编排。
-_Avoid_: Tinyflow, LangChain4j AiServices（问数主路径已退役）
+_Avoid_: Tinyflow, LangChain4j（已移除，模型客户端一律 AgentScope）
 
 **Align（对齐）**:
 把自然语言问题命中到本体类/属性/关系（含必存术语向量）。

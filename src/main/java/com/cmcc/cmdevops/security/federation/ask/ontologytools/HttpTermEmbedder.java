@@ -19,7 +19,7 @@ import tools.jackson.databind.ObjectMapper;
 
 /**
  * OpenAI 兼容 {@code /v1/embeddings} 客户端（NVIDIA NIM / 自建均可）。
- * 失败时回退到 {@link HashingTermEmbedder}，保证问数链路不中断。
+ * 默认禁止回退 {@link HashingTermEmbedder}；仅显式传入 fallback 时才允许（单测）。
  */
 public final class HttpTermEmbedder implements TermEmbedder {
 
@@ -33,11 +33,11 @@ public final class HttpTermEmbedder implements TermEmbedder {
     private final TermEmbedder fallback;
 
     public HttpTermEmbedder(String endpoint, String apiKey, String model) {
-        this(endpoint, apiKey, model, true);
+        this(endpoint, apiKey, model, false);
     }
 
     /**
-     * @param allowFallback {@code false} 时 HTTP 失败直接抛错（知识库 + Milvus 场景，禁止静默哈希污染向量库）
+     * @param allowFallback {@code true} 仅用于显式注入哈希的遗留/单测路径；生产一律 {@code false}
      */
     public HttpTermEmbedder(String endpoint, String apiKey, String model, boolean allowFallback) {
         this(

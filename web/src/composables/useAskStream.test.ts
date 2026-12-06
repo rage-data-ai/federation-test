@@ -90,35 +90,24 @@ describe('applyEvent', () => {
     expect(turn.knowledge).toEqual({ matches: [] })
   })
 
-  it('tracks node_start / node_finish run details', () => {
+  it('tracks align / tbox / agent events for AgentScope stream', () => {
     const turn = emptyTurn('q')
-    applyEvent(turn, 'node_start', {
-      nodeId: 'ans',
-      title: '回答',
-      type: 'answer',
-      inputs: { text: 'hi' }
-    })
-    expect(turn.nodeRuns).toHaveLength(1)
-    expect(turn.nodeRuns[0]).toMatchObject({
-      nodeId: 'ans',
-      status: 'running',
-      inputs: { text: 'hi' }
-    })
-    applyEvent(turn, 'vars', { nodeId: 'ans', outputs: { answer: 'hi' }, paths: ['ans.answer'] })
-    applyEvent(turn, 'node_finish', {
-      nodeId: 'ans',
-      title: '回答',
-      type: 'answer',
-      outcome: 'default',
-      durationMs: 12,
-      outputs: { answer: 'hi' }
-    })
-    expect(turn.nodeRuns[0]).toMatchObject({
-      status: 'ok',
-      outcome: 'default',
-      durationMs: 12,
-      outputs: { answer: 'hi' }
-    })
+    applyEvent(turn, 'align', { status: 'ok', confidence: 0.9, hits: [{ name: 'Alert' }] })
+    expect(turn.align).toMatchObject({ status: 'ok', confidence: 0.9 })
+    applyEvent(turn, 'tbox', { concepts: ['Alert'], sparql: 'SELECT ?x WHERE { ?x a :Alert }' })
+    expect(turn.tbox?.concepts).toEqual(['Alert'])
+    applyEvent(turn, 'agent', { thought: '先核对元数据' })
+    expect(turn.agentThoughts).toEqual(['先核对元数据'])
+    applyEvent(turn, 'answer', { text: '共 3 条' })
+    expect(turn.answer?.answer).toBe('共 3 条')
+    expect(turn.answer?.text).toBe('共 3 条')
+  })
+
+  it('normalizes clarify message/candidates into question/options', () => {
+    const turn = emptyTurn('q')
+    applyEvent(turn, 'clarify', { message: '请明确资产范围', candidates: ['生产', '测试'] })
+    expect(turn.clarify?.question).toBe('请明确资产范围')
+    expect(turn.clarify?.options).toEqual(['生产', '测试'])
   })
 })
 
@@ -165,7 +154,8 @@ describe('turnFromRunView', () => {
       },
       rating: null
     })
-    expect(clarify.clarify).toEqual({ question: '要看哪个时间范围？', options: ['今天', '本周'] })
+    expect(clarify.clarify?.question).toBe('要看哪个时间范围？')
+    expect(clarify.clarify?.options).toEqual(['今天', '本周'])
     expect(clarify.answer).toBeNull()
   })
 })
