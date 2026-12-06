@@ -1,10 +1,12 @@
-# 本地开发依赖（不含网关 / 控制台）：MySQL + Trino + Milvus
-# 用法：docker compose -f docker-compose.deps.yml up -d
+# 本地开发依赖（不含网关 / 控制台）：默认 MySQL + Trino；Milvus 用 profile 可选启用
+# 用法：
+#   docker compose -f docker-compose.deps.yml up -d
+#   docker compose -f docker-compose.deps.yml --profile milvus up -d
 #
 # 本机再跑：
 #   mvn spring-boot:run
 #   cd web && npm run dev
-# MILVUS_URI 默认 http://127.0.0.1:19530；配置库端口映射为 3307→3306。
+# 未启 Milvus 时留空 MILVUS_URI，知识向量走进程内索引。
 
 services:
   mysql:
@@ -42,6 +44,7 @@ services:
   # 单机嵌入式 etcd + 本地存储，不依赖外置 etcd/minio。
   # 固定本机已有的 v2.6.3，pull_policy=never，避免每次去拉新版本。
   milvus:
+    profiles: ["milvus"]
     image: milvusdb/milvus:v2.6.3
     pull_policy: never
     command: ["milvus", "run", "standalone"]

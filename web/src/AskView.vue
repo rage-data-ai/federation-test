@@ -3,6 +3,8 @@ import { computed, ref, watch } from 'vue'
 import AskAnswerClarify from './components/ask/AskAnswerClarify.vue'
 import AskFeedback from './components/ask/AskFeedback.vue'
 import AskHistory from './components/ask/AskHistory.vue'
+import AskKnowledge from './components/ask/AskKnowledge.vue'
+import AskPrompts from './components/ask/AskPrompts.vue'
 import AskSuggestions from './components/ask/AskSuggestions.vue'
 import {
   SAMPLES,
@@ -20,7 +22,9 @@ const { turns, draft, busy, scroller, send, stop, clearTurns, restoreConversatio
 
 const VIEWS = [
   { key: 'chat', label: '对话' },
-  { key: 'suggestions', label: '建议' }
+  { key: 'suggestions', label: '建议' },
+  { key: 'prompts', label: '提示词' },
+  { key: 'knowledge', label: '知识' }
 ] as const
 const view = ref<(typeof VIEWS)[number]['key']>('chat')
 const historyRevision = ref(0)
@@ -76,6 +80,8 @@ function onConversationDeleted(conversationId: string) {
       </div>
     </header>
     <AskSuggestions v-if="view === 'suggestions'" />
+    <AskPrompts v-else-if="view === 'prompts'" />
+    <AskKnowledge v-else-if="view === 'knowledge'" />
     <div v-show="view === 'chat'" class="chat-layout">
       <AskHistory
         :active-id="activeConversationId"
@@ -163,25 +169,36 @@ function onConversationDeleted(conversationId: string) {
                 </li>
               </ul>
             </section>
-            <section v-if="turn.ontology" class="step">
+            <section v-if="turn.align || turn.ontology" class="step">
               <h4>
-                <span class="tag">{{ STAGE_LABEL.ontology }}</span>
-                {{ turn.ontology.mode === 'explored' ? '多轮工具探索' : '确定性检索' }}
-                <em>status={{ turn.ontology.status }} · 置信度 {{ turn.ontology.confidence }}</em>
-                <em v-if="turn.ontology.recovery">· 恢复检索</em>
+                <span class="tag">{{ STAGE_LABEL.align }}</span>
+                概念对齐
+                <em v-if="turn.align">status={{ turn.align.status }} · 置信度 {{ turn.align.confidence }}</em>
+                <em v-else-if="turn.ontology">status={{ turn.ontology.status }} · 置信度 {{ turn.ontology.confidence }}</em>
               </h4>
               <ul class="chips">
-                <li v-for="hit in turn.ontology.matches || []" :key="hit.name">
-                  「{{ hit.matchedText }}」→ {{ hit.labelZh || hit.name }} <em>{{ hit.kind }} {{ hit.score }}</em>
+                <li
+                  v-for="hit in (turn.align?.hits as Array<Record<string, unknown>> | undefined) || turn.ontology?.matches || []"
+                  :key="String(hit.name || hit.matchedText)"
+                >
+                  「{{ hit.matchedText || hit.name }}」→ {{ hit.labelZh || hit.name }}
+                  <em>{{ hit.kind }} {{ hit.score }}</em>
                 </li>
               </ul>
-              <p v-for="d in turn.ontology.definedConcepts || []" :key="d.name" class="line">
-                派生概念 {{ d.labelZh }}：{{ d.sqlCondition || d.definitionText || (d.conditions || []).map((c) => `${c.attribute} ${c.operator} ${c.value}`).join(' 且 ') }}
-              </p>
-              <p v-for="(path, pidx) in turn.ontology.paths || []" :key="pidx" class="line">
-                路径 {{ path.from }} → {{ path.to }}：<code v-for="step in path.steps || []" :key="step.relation">{{ step.join }}</code>
-              </p>
-              <p v-for="w in [...(turn.ontology.warnings || []), ...(turn.ontology.unresolved || [])]" :key="w" class="line warn">{{ w }}</p>
+            </section>
+
+            <section v-if="turn.tbox" class="step">
+              <h4>
+                <span class="tag">{{ STAGE_LABEL.tbox }}</span>
+                邻域
+                <em v-if="Array.isArray(turn.tbox.concepts)">{{ (turn.tbox.concepts as string[]).join('、') }}</em>
+              </h4>
+              <p v-if="turn.tbox.sparql" class="line"><code>{{ turn.tbox.sparql }}</code></p>
+            </section>
+
+            <section v-if="turn.agentThoughts?.length" class="step">
+              <h4><span class="tag">{{ STAGE_LABEL.agent }}</span>推理</h4>
+              <p v-for="(thought, tidx) in turn.agentThoughts" :key="tidx" class="line">{{ thought }}</p>
             </section>
 
             <section v-if="turn.metadata" class="step">
@@ -197,45 +214,10 @@ function onConversationDeleted(conversationId: string) {
               <h4>
                 <span class="tag">SQL</span>
                 {{ item.purpose === 'diagnostic' ? '诊断查询' : '主查询' }}
-                <em :class="item.status">{{ (item.status && SQL_STATUS[item.status]) || item.status }}</em>
+                <em :class="item.status">{{ (item.status && SQL_STATUS[item.status]) || item.status || (item.error ? '失败' : '') }}</em>
               </h4>
               <pre class="sql">{{ item.sql }}</pre>
-              <p v-if="item.message" class="line warn">{{ item.message }}</p>
-            </section>
-
-            <section v-if="turn.nodeRuns?.length" class="step">
-              <h4><span class="tag">DAG</span>节点运行详情</h4>
-              <div
-                v-for="(run, nidx) in turn.nodeRuns"
-                :key="`${run.nodeId}-${nidx}`"
-                class="line node-run"
-                :class="run.status"
-              >
-                <strong>{{ run.title || run.nodeId }}</strong>
-                <em>{{ run.type }}</em>
-                <em>{{ run.status }}</em>
-                <em v-if="run.outcome">→ {{ run.outcome }}</em>
-                <em v-if="run.durationMs != null">{{ run.durationMs }}ms</em>
-                <p v-if="run.error" class="warn">{{ run.error }}</p>
-                <details v-if="Object.keys(run.inputs || {}).length">
-                  <summary>入参</summary>
-                  <pre class="sql">{{ JSON.stringify(run.inputs, null, 2) }}</pre>
-                </details>
-                <details v-if="Object.keys(run.outputs || {}).length">
-                  <summary>出参</summary>
-                  <pre class="sql">{{ JSON.stringify(run.outputs, null, 2) }}</pre>
-                </details>
-              </div>
-            </section>
-
-            <section v-if="turn.vars?.length" class="step">
-              <h4><span class="tag">变量</span>节点出参（ChatFlow）</h4>
-              <div v-for="(snap, vidx) in turn.vars" :key="`${snap.nodeId}-${vidx}`" class="line">
-                <strong>{{ snap.nodeId }}</strong>
-                <code v-for="(value, key) in snap.outputs" :key="key" class="chip">
-                  {{ key }}={{ typeof value === 'object' ? JSON.stringify(value) : value }}
-                </code>
-              </div>
+              <p v-if="item.message || item.error" class="line warn">{{ item.message || item.error }}</p>
             </section>
           </div>
 

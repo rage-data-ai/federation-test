@@ -19,10 +19,14 @@ export const SAMPLES = [
 ]
 
 export const STAGE_LABEL: Record<string, string> = {
+  align: '对齐',
+  tbox: 'TBox',
   ontology: '本体',
   metadata: '元数据',
   insight: '分析',
-  knowledge: '知识'
+  knowledge: '知识',
+  agent: 'Agent',
+  sql: 'SQL'
 }
 export const SOURCE_LABEL: Record<string, string> = { ontology: '本体定义', inferred: '推断', user: '用户指定' }
 export const SQL_STATUS: Record<string, string> = { executed: '已执行', rejected: '校验拒绝', failed: '执行失败' }
@@ -32,19 +36,6 @@ export type AskStage = {
   [key: string]: unknown
 }
 
-/** 单节点一次运行的详情（node_start / node_finish SSE）。 */
-export type AskNodeRun = {
-  nodeId: string
-  title: string
-  type: string
-  status: 'running' | 'ok' | 'error'
-  outcome?: string
-  durationMs?: number
-  error?: string
-  inputs: Record<string, unknown>
-  outputs: Record<string, unknown>
-}
-
 export type AskTurn = {
   question: string
   /** 网关给这次问数的记录号；流一开始就下发，评价和建议靠它指回这次问数。 */
@@ -52,6 +43,9 @@ export type AskTurn = {
   conversationId: string
   rating: AskRating | null
   stages: AskStage[]
+  align: Record<string, unknown> | null
+  tbox: Record<string, unknown> | null
+  agentThoughts: string[]
   knowledge: AskKnowledgeHits | null
   ontology: AskOntologyContext | null
   answerability: Record<string, unknown> | null
@@ -61,10 +55,6 @@ export type AskTurn = {
   filterChecks: Record<string, unknown>[]
   answer: Record<string, unknown> | null
   clarify: Record<string, unknown> | null
-  /** ChatFlow 变量池快照（vars SSE）。 */
-  vars: Array<{ nodeId: string; outputs: Record<string, unknown>; paths: string[] }>
-  /** DAG 节点运行详情（预览与正式问数同源）。 */
-  nodeRuns: AskNodeRun[]
   error: string
   done: boolean
   showTrace: boolean
@@ -79,8 +69,34 @@ export function cell(value: unknown): string {
   return typeof value === 'object' ? JSON.stringify(value) : String(value)
 }
 
-export function lastStage(turn: Pick<AskTurn, 'stages'>): string {
-  const stage = turn.stages[turn.stages.length - 1]
+export function lastStage(
+  turn: Partial<
+    Pick<AskTurn, 'stages' | 'align' | 'tbox' | 'sqls' | 'answer' | 'clarify' | 'agentThoughts' | 'knowledge'>
+  >
+): string {
+  if (turn.answer) {
+    return '已作答'
+  }
+  if (turn.clarify) {
+    return '需要澄清'
+  }
+  if (turn.sqls?.length) {
+    return '执行 SQL…'
+  }
+  if (turn.agentThoughts?.length) {
+    return 'Agent 推理…'
+  }
+  if (turn.knowledge) {
+    return '检索知识…'
+  }
+  if (turn.tbox) {
+    return '扩 TBox…'
+  }
+  if (turn.align) {
+    return '概念对齐…'
+  }
+  const stages = turn.stages || []
+  const stage = stages[stages.length - 1]
   return stage ? String(stage.message ?? '提交中…') : '提交中…'
 }
 
@@ -91,6 +107,9 @@ export function emptyTurn(question: string): AskTurn {
     conversationId: '',
     rating: null,
     stages: [],
+    align: null,
+    tbox: null,
+    agentThoughts: [],
     knowledge: null,
     ontology: null,
     answerability: null,
@@ -100,8 +119,6 @@ export function emptyTurn(question: string): AskTurn {
     filterChecks: [],
     answer: null,
     clarify: null,
-    vars: [],
-    nodeRuns: [],
     error: '',
     done: false,
     showTrace: true
@@ -136,6 +153,7 @@ export function turnFromRunView(view: AskRunView): AskTurn {
   if (run.status === 'answered' && run.answer) {
     turn.answer = {
       answer: run.answer,
+      text: run.answer,
       sql: run.sql ?? undefined,
       caliber: evidence.caliber,
       steps: evidence.steps,
@@ -145,10 +163,7 @@ export function turnFromRunView(view: AskRunView): AskTurn {
     }
   } else if (run.status === 'clarify') {
     const clarify = evidence.clarify
-    turn.clarify =
-      clarify && typeof clarify === 'object'
-        ? (clarify as Record<string, unknown>)
-        : { question: run.answer || '需要补充信息', options: [] }
+    turn.clarify = normalizeClarify(clarify)
   }
   return turn
 }
@@ -162,7 +177,9 @@ function buildHistory(turns: AskTurn[], window = DEFAULT_HISTORY_WINDOW): ChatHi
     items.push({ role: 'user', content: turn.question })
     const reply =
       (typeof turn.answer?.answer === 'string' ? turn.answer.answer : undefined) ||
-      (typeof turn.clarify?.question === 'string' ? turn.clarify.question : undefined)
+      (typeof turn.answer?.text === 'string' ? turn.answer.text : undefined) ||
+      (typeof turn.clarify?.question === 'string' ? turn.clarify.question : undefined) ||
+      (typeof turn.clarify?.message === 'string' ? turn.clarify.message : undefined)
     if (reply) {
       items.push({ role: 'assistant', content: reply })
     }
@@ -177,6 +194,51 @@ function asRecord(data: unknown): Record<string, unknown> {
   return data && typeof data === 'object' ? (data as Record<string, unknown>) : {}
 }
 
+function normalizeClarify(data: unknown): Record<string, unknown> {
+  const payload = asRecord(data)
+  const question =
+    (typeof payload.message === 'string' && payload.message) ||
+    (typeof payload.question === 'string' && payload.question) ||
+    '需要补充信息'
+  const optionsRaw = payload.candidates ?? payload.options
+  const options = Array.isArray(optionsRaw)
+    ? optionsRaw
+        .map((item) => {
+          if (typeof item === 'string') {
+            return item
+          }
+          if (item && typeof item === 'object') {
+            const row = item as Record<string, unknown>
+            return String(row.labelZh || row.name || row.matchedText || JSON.stringify(item))
+          }
+          return String(item)
+        })
+        .filter(Boolean)
+    : []
+  return { ...payload, question, message: question, options, candidates: optionsRaw }
+}
+
+function normalizeAnswer(payload: Record<string, unknown>): Record<string, unknown> {
+  const text =
+    (typeof payload.text === 'string' && payload.text) ||
+    (typeof payload.answer === 'string' && payload.answer) ||
+    ''
+  const columns = Array.isArray(payload.columns)
+    ? payload.columns.map((col) => {
+        if (col && typeof col === 'object' && 'name' in (col as object)) {
+          return col
+        }
+        return { name: String(col) }
+      })
+    : payload.columns
+  return { ...payload, text, answer: text || payload.answer, columns }
+}
+
+function knowledgeHits(payload: Record<string, unknown>): AskKnowledgeMatch[] {
+  const raw = payload.hits ?? payload.matches
+  return Array.isArray(raw) ? (raw as AskKnowledgeMatch[]) : []
+}
+
 export function applyEvent(turn: AskTurn, name: string, data: unknown): void {
   const payload = asRecord(data)
   switch (name) {
@@ -184,12 +246,38 @@ export function applyEvent(turn: AskTurn, name: string, data: unknown): void {
       turn.runId = typeof payload.runId === 'string' ? payload.runId : ''
       turn.conversationId = typeof payload.conversationId === 'string' ? payload.conversationId : ''
       break
+    case 'align':
+      turn.align = payload
+      turn.ontology = {
+        status: payload.status as string | undefined,
+        confidence: payload.confidence as number | undefined,
+        matches: Array.isArray(payload.hits) ? (payload.hits as AskOntologyContext['matches']) : [],
+        mode: 'align'
+      } as AskOntologyContext
+      turn.stages.push({ message: '概念对齐' })
+      break
+    case 'tbox':
+      turn.tbox = payload
+      turn.stages.push({ message: 'TBox 邻域' })
+      break
+    case 'agent':
+      if (typeof payload.thought === 'string' && payload.thought) {
+        turn.agentThoughts = [...turn.agentThoughts, payload.thought]
+      }
+      turn.stages.push({
+        message:
+          typeof payload.tool === 'string'
+            ? `工具 ${payload.tool}`
+            : typeof payload.thought === 'string'
+              ? 'Agent 推理'
+              : 'Agent'
+      })
+      break
     case 'stage':
       turn.stages.push(payload as AskStage)
       break
     case 'knowledge': {
-      const raw = payload.matches
-      const matches = Array.isArray(raw) ? (raw as AskKnowledgeMatch[]) : []
+      const matches = knowledgeHits(payload)
       turn.knowledge = { matches }
       break
     }
@@ -211,6 +299,7 @@ export function applyEvent(turn: AskTurn, name: string, data: unknown): void {
       break
     case 'sql':
       turn.sqls.push(asRecord(data) as AskSqlItem)
+      turn.stages.push({ message: '执行 SQL' })
       break
     case 'result':
       turn.results.push(data)
@@ -220,91 +309,11 @@ export function applyEvent(turn: AskTurn, name: string, data: unknown): void {
       turn.filterChecks.push(payload)
       break
     case 'answer':
-      turn.answer = payload
+      turn.answer = normalizeAnswer(payload)
       break
     case 'clarify':
-      turn.clarify = payload
+      turn.clarify = normalizeClarify(data)
       break
-    case 'vars': {
-      const nodeId = typeof payload.nodeId === 'string' ? payload.nodeId : ''
-      const outputs = asRecord(payload.outputs)
-      const paths = Array.isArray(payload.paths)
-        ? payload.paths.filter((item): item is string => typeof item === 'string')
-        : []
-      turn.vars = [...(turn.vars || []), { nodeId, outputs, paths }]
-      if (nodeId) {
-        const runs = [...(turn.nodeRuns || [])]
-        const idx = runs.findIndex((run) => run.nodeId === nodeId && run.status === 'running')
-        if (idx >= 0) {
-          runs[idx] = { ...runs[idx], outputs }
-          turn.nodeRuns = runs
-        }
-      }
-      break
-    }
-    case 'node_start': {
-      const nodeId = typeof payload.nodeId === 'string' ? payload.nodeId : ''
-      if (!nodeId) {
-        break
-      }
-      const run: AskNodeRun = {
-        nodeId,
-        title: typeof payload.title === 'string' ? payload.title : nodeId,
-        type: typeof payload.type === 'string' ? payload.type : '',
-        status: 'running',
-        inputs: asRecord(payload.inputs),
-        outputs: {}
-      }
-      turn.nodeRuns = [...(turn.nodeRuns || []), run]
-      break
-    }
-    case 'node_finish': {
-      const nodeId = typeof payload.nodeId === 'string' ? payload.nodeId : ''
-      if (!nodeId) {
-        break
-      }
-      const outcome = typeof payload.outcome === 'string' ? payload.outcome : 'default'
-      const error = typeof payload.error === 'string' ? payload.error : undefined
-      const durationMs =
-        typeof payload.durationMs === 'number'
-          ? payload.durationMs
-          : typeof payload.durationMs === 'string'
-            ? Number(payload.durationMs)
-            : undefined
-      const outputs = asRecord(payload.outputs)
-      const runs = [...(turn.nodeRuns || [])]
-      const idx = [...runs]
-        .map((run, i) => ({ run, i }))
-        .reverse()
-        .find(({ run }) => run.nodeId === nodeId)?.i
-      if (idx != null && idx >= 0) {
-        runs[idx] = {
-          ...runs[idx],
-          status: error || outcome === 'error' ? 'error' : 'ok',
-          outcome,
-          error,
-          durationMs: Number.isFinite(durationMs) ? durationMs : runs[idx].durationMs,
-          outputs: Object.keys(outputs).length ? outputs : runs[idx].outputs
-        }
-        turn.nodeRuns = runs
-      } else {
-        turn.nodeRuns = [
-          ...(turn.nodeRuns || []),
-          {
-            nodeId,
-            title: typeof payload.title === 'string' ? payload.title : nodeId,
-            type: typeof payload.type === 'string' ? payload.type : '',
-            status: error || outcome === 'error' ? 'error' : 'ok',
-            outcome,
-            error,
-            durationMs: Number.isFinite(durationMs) ? durationMs : undefined,
-            inputs: {},
-            outputs
-          }
-        ]
-      }
-      break
-    }
     case 'error':
       turn.error = typeof payload.message === 'string' ? payload.message : String(payload.message ?? '')
       break

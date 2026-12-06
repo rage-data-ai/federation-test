@@ -35,4 +35,4 @@
 
 - 支持共享 Bearer、JWT、控制台 PKCE（refresh + IdP 注销跳转）、catalog/表 ACL、Calcite 行级 WHERE 注入（JOIN 别名限定）、令牌 denylist（`/auth/logout`/`/auth/revoke`/`/auth/backchannel-logout`）。跨实例吊销：配置 `federation.security.revocation-store-path`（共享卷文件）与可选 `backchannel-logout-secret`。
 - 问数路径依赖 `SqlGuard` 与表白名单；`/api/v1/query` 在具备 `QUERY` 后经 `SqlGuard.assertReadOnly` 拒绝 DML/DDL，仍可对已注册 catalog 做只读查询，需配合配额、审计与 catalog/行级 ACL。
-- ChatFlow 应用/流程草稿：仅所有者或 `ADMIN` 可改；已发布应用可读（广场/问数）。
+- 问数落库记录与评价仅对发起人与 `ADMIN` 可见；补充提示词/知识库管理入口在问数页内。
