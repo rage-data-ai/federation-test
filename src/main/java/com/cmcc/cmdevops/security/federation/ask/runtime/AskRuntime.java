@@ -635,11 +635,28 @@ public class AskRuntime {
         outputs.put(
                 "concepts",
                 context.concepts().stream().map(ConceptView::name).toList());
+        // conceptTables 不是从问题文本算出来的，而是：命中概念名 → 读本体库 Concept.table（事先配置的物理表映射）
         Map<String, Object> conceptTables = new LinkedHashMap<>();
+        List<Map<String, Object>> conceptTableDerivation = new ArrayList<>();
         for (ConceptView concept : context.concepts()) {
             conceptTables.put(concept.name(), concept.table());
+            Map<String, Object> step = new LinkedHashMap<>();
+            step.put("concept", concept.name());
+            step.put("labelZh", concept.labelZh());
+            step.put("lookup", "OntologyRepository/Concept.table");
+            step.put("table", concept.table());
+            step.put(
+                    "note",
+                    concept.table() == null || concept.table().isBlank()
+                            ? "该类未配置物理表映射"
+                            : "沿用本体里已保存的映射，非本次 LLM/SPARQL 生成");
+            conceptTableDerivation.add(step);
         }
         outputs.put("conceptTables", conceptTables);
+        outputs.put("conceptTableDerivation", conceptTableDerivation);
+        outputs.put(
+                "howConceptTables",
+                "query 词面/向量命中 → seeds(concepts) → 对每个概念读取本体库预置的 Concept.table");
         outputs.put(
                 "hits",
                 context.matches().stream()
